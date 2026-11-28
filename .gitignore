@@ -1,0 +1,14 @@
+﻿.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.agents/mcp_config.json
+*.ipt
+*.iam
+*.idw
+*.dwg
+*.step
+*.stp
+*.pdf
+*.png
+.vscode/mcp.json
