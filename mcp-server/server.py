@@ -57,6 +57,34 @@ from inv_enums import (  # noqa: E402
     major_to_year,
     units_type_name,
 )
+from inv_hole_features import (  # noqa: E402
+    add_slot,
+    create_counterbore_hole,
+    create_countersink_hole,
+    create_drilled_hole,
+    create_spotface_hole,
+    create_tapped_hole,
+)
+from inv_part import (  # noqa: E402
+    add_chamfer,
+    add_fillet,
+    add_shell,
+    create_angled_work_plane,
+    create_basic_part,
+    create_offset_work_plane,
+    delete_feature,
+    ensure_mmgs_units,
+    list_features,
+    new_metric_part,
+    revolve_profile,
+    set_feature_suppressed,
+    sketch_and_extrude,
+)
+from inv_pattern import (  # noqa: E402
+    circular_pattern,
+    mirror_feature,
+    rectangular_pattern,
+)
 from inv_session import InventorSession, classify_session_error, get_active_part_document  # noqa: E402
 from inv_sketch_quality import audit_active_sketch  # noqa: E402
 
@@ -465,6 +493,642 @@ def inv_check_sketch_quality(
         )
     except Exception as exc:
         return {"ok": False, "status": "blocked", **classify_session_error(exc)}
+
+
+# ---------------------------------------------------------------------------
+# Phase 1B-1b 3D Part Modeling, ISO Metric Holes/Slots, Patterns & Mirror Tools
+# ---------------------------------------------------------------------------
+
+
+def inv_new_document(
+    doc_type: str = "part",
+    template_path: str | None = None,
+    create_visible: bool = True,
+) -> dict[str, Any]:
+    """Create a new Metric Autodesk Inventor document (.ipt/.iam/.idw/.dwg) confirming MMGS units."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        key = str(doc_type or "part").strip().lower()
+        if key in {"part", "ipt", ".ipt", "sheet_metal", "sheetmetal"}:
+            _doc, meta = new_metric_part(
+                app,
+                template_path=template_path,
+                sheet_metal=(key in {"sheet_metal", "sheetmetal"}),
+                create_visible=create_visible,
+            )
+            return meta
+        inv = InventorSession(app=app, keep_open=True, ensure_visible=False, zoom_to_fit=False)
+        doc = inv.new(key, template_path=template_path, create_visible=create_visible)
+        units = ensure_mmgs_units(doc)
+        dt = int(getattr(doc, "DocumentType", 12289))
+        return {
+            "ok": True,
+            "document_type": document_type_name(dt),
+            "display_name": str(getattr(doc, "DisplayName", "") or ""),
+            "full_file_name": str(getattr(doc, "FullFileName", "") or ""),
+            "units": units,
+        }
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_create_basic_part(
+    shape: str = "cylinder",
+    plane: str = "XY",
+    width_mm: float = 80.0,
+    height_mm: float = 60.0,
+    radius_mm: float = 25.0,
+    depth_mm: float = 50.0,
+    template_path: str | None = None,
+    output_path: str | None = None,
+) -> dict[str, Any]:
+    """Create a Metric box or cylinder .ipt part with health/bbox verification and optional workspace save."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        _doc, result = create_basic_part(
+            app,
+            shape=shape,
+            plane=plane,
+            width_mm=width_mm,
+            height_mm=height_mm,
+            radius_mm=radius_mm,
+            depth_mm=depth_mm,
+            template_path=template_path,
+            output_path=output_path,
+        )
+        return result
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_create_work_plane(
+    mode: str = "offset",
+    base_plane: str = "XY",
+    offset_mm: float = 10.0,
+    axis: str = "X",
+    angle_deg: float = 45.0,
+    face_spec: dict[str, Any] | None = None,
+    name: str | None = None,
+    construction: bool = False,
+) -> dict[str, Any]:
+    """Create an offset or angled WorkPlane on the active PartDocument."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        part_doc, _comp_def = get_active_part_document(app)
+        mode_key = str(mode or "offset").strip().lower()
+        if mode_key == "offset":
+            _wp, result = create_offset_work_plane(
+                app,
+                part_doc,
+                base_plane=base_plane,
+                offset_mm=offset_mm,
+                face_spec=face_spec,
+                name=name,
+                construction=construction,
+            )
+            return result
+        if mode_key == "angled":
+            _wp, result = create_angled_work_plane(
+                app,
+                part_doc,
+                axis=axis,
+                base_plane=base_plane,
+                angle_deg=angle_deg,
+                face_spec=face_spec,
+                name=name,
+                construction=construction,
+            )
+            return result
+        return {
+            "ok": False,
+            "status": "fail",
+            "error": f"Unsupported WorkPlane mode '{mode}'. Expected 'offset' or 'angled'.",
+        }
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_sketch_and_extrude(
+    plane: str = "XY",
+    face_spec: dict[str, Any] | None = None,
+    shape: str = "circle",
+    center_x_mm: float = 0.0,
+    center_y_mm: float = 0.0,
+    radius_mm: float | None = None,
+    width_mm: float | None = None,
+    height_mm: float | None = None,
+    corner_x2_mm: float | None = None,
+    corner_y2_mm: float | None = None,
+    slot_end_x_mm: float | None = None,
+    slot_end_y_mm: float | None = None,
+    sides: int = 6,
+    operation: str = "join",
+    extent_type: str = "distance",
+    distance_mm: float | None = None,
+    direction: str = "positive",
+    taper_angle_deg: float = 0.0,
+    sketch_name: str | None = None,
+    feature_name: str | None = None,
+    audit_sketch: bool = True,
+) -> dict[str, Any]:
+    """Sketch a closed 2D profile on a plane or planar face and extrude it on the active part."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        part_doc, _comp_def = get_active_part_document(app)
+        _feat, result = sketch_and_extrude(
+            app,
+            part_doc,
+            plane=plane,
+            face_spec=face_spec,
+            shape=shape,
+            center_x_mm=center_x_mm,
+            center_y_mm=center_y_mm,
+            radius_mm=radius_mm,
+            width_mm=width_mm,
+            height_mm=height_mm,
+            corner_x2_mm=corner_x2_mm,
+            corner_y2_mm=corner_y2_mm,
+            slot_end_x_mm=slot_end_x_mm,
+            slot_end_y_mm=slot_end_y_mm,
+            sides=sides,
+            operation=operation,
+            extent_type=extent_type,
+            distance_mm=distance_mm,
+            direction=direction,
+            taper_angle_deg=taper_angle_deg,
+            sketch_name=sketch_name,
+            feature_name=feature_name,
+            audit_sketch=audit_sketch,
+        )
+        return result
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_revolve(
+    sketch_name: str,
+    axis: str = "Z",
+    angle_deg: float = 360.0,
+    operation: str = "join",
+    direction: str = "positive",
+    feature_name: str | None = None,
+    audit_sketch: bool = True,
+) -> dict[str, Any]:
+    """Revolve a named PlanarSketch around an Origin/named WorkAxis or sketch centerline."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        part_doc, _comp_def = get_active_part_document(app)
+        _feat, result = revolve_profile(
+            app,
+            part_doc,
+            sketch_name,
+            axis=axis,
+            angle_deg=angle_deg,
+            operation=operation,
+            direction=direction,
+            feature_name=feature_name,
+            audit_sketch=audit_sketch,
+        )
+        return result
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_fillet(
+    radius_mm: float,
+    edge_spec: dict[str, Any] | list[dict[str, Any]] | None = None,
+    body_index: int | None = None,
+    compound_mode: str = "union",
+    automatic_edge_chain: bool = False,
+    dry_run: bool = False,
+    feature_name: str | None = None,
+) -> dict[str, Any]:
+    """Apply a constant-radius FilletFeature to B-Rep edges selected by geometric filter."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        part_doc, _comp_def = get_active_part_document(app)
+        _feat, result = add_fillet(
+            app,
+            part_doc,
+            radius_mm,
+            edge_spec=edge_spec,
+            body_index=body_index,
+            compound_mode=compound_mode,
+            automatic_edge_chain=automatic_edge_chain,
+            dry_run=dry_run,
+            feature_name=feature_name,
+        )
+        return result
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_chamfer(
+    distance_mm: float,
+    chamfer_type: str = "equal_distance",
+    angle_deg: float = 45.0,
+    distance_two_mm: float | None = None,
+    edge_spec: dict[str, Any] | list[dict[str, Any]] | None = None,
+    face_spec: dict[str, Any] | None = None,
+    body_index: int | None = None,
+    compound_mode: str = "union",
+    automatic_edge_chain: bool = False,
+    dry_run: bool = False,
+    feature_name: str | None = None,
+) -> dict[str, Any]:
+    """Apply an equal-distance, distance-angle, or two-distance ChamferFeature on selected edges."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        part_doc, _comp_def = get_active_part_document(app)
+        _feat, result = add_chamfer(
+            app,
+            part_doc,
+            distance_mm,
+            chamfer_type=chamfer_type,
+            angle_deg=angle_deg,
+            distance_two_mm=distance_two_mm,
+            edge_spec=edge_spec,
+            face_spec=face_spec,
+            body_index=body_index,
+            compound_mode=compound_mode,
+            automatic_edge_chain=automatic_edge_chain,
+            dry_run=dry_run,
+            feature_name=feature_name,
+        )
+        return result
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_shell(
+    thickness_mm: float,
+    direction: str = "inside",
+    face_spec: dict[str, Any] | None = None,
+    body_index: int | None = None,
+    dry_run: bool = False,
+    feature_name: str | None = None,
+) -> dict[str, Any]:
+    """Hollow out the active part with a ShellFeature (inside/outside/both) and optional removed faces."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        part_doc, _comp_def = get_active_part_document(app)
+        _feat, result = add_shell(
+            app,
+            part_doc,
+            thickness_mm,
+            direction=direction,
+            face_spec=face_spec,
+            body_index=body_index,
+            dry_run=dry_run,
+            feature_name=feature_name,
+        )
+        return result
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_create_hole_feature(
+    feature_kind: str = "through",
+    centers_mm: list[list[float]] | list[float] | None = None,
+    center_x_mm: float = 0.0,
+    center_y_mm: float = 0.0,
+    diameter_mm: float = 6.0,
+    depth_mm: float | None = None,
+    through: bool = True,
+    secondary_diameter_mm: float | None = None,
+    secondary_depth_mm: float | None = None,
+    included_angle_deg: float = 90.0,
+    flat_bottom: bool = True,
+    bottom_tip_angle_deg: float = 118.0,
+    thread_size: str | None = None,
+    pitch_mm: float | None = None,
+    thread_type: str = "ISO Metric profile",
+    thread_class: str = "6H",
+    right_handed: bool = True,
+    full_depth: bool = True,
+    thread_depth_mm: float | None = None,
+    head_type: str = "drilled",
+    slot_end_x_mm: float | None = None,
+    slot_end_y_mm: float | None = None,
+    slot_width_mm: float | None = None,
+    slot_operation: str = "cut",
+    plane: str = "XY",
+    face_spec: dict[str, Any] | None = None,
+    direction: str = "negative",
+    feature_name: str | None = None,
+) -> dict[str, Any]:
+    """Create ISO Metric drilled, CBore, CSink, spotface, tapped holes, or straight slots on the active part."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        part_doc, _comp_def = get_active_part_document(app)
+        kind = str(feature_kind or "through").strip().lower()
+        pts = centers_mm if centers_mm is not None else [center_x_mm, center_y_mm]
+
+        if kind in {"drilled", "through", "blind"}:
+            is_through = True if kind == "through" else (False if kind == "blind" else bool(through))
+            _feat, result = create_drilled_hole(
+                app,
+                part_doc,
+                pts,
+                diameter_mm,
+                through=is_through,
+                depth_mm=depth_mm,
+                plane=plane,
+                face_spec=face_spec,
+                direction=direction,
+                flat_bottom=flat_bottom,
+                bottom_tip_angle_deg=bottom_tip_angle_deg,
+                feature_name=feature_name,
+            )
+            return result
+
+        if kind in {"counterbore", "cbore"}:
+            if secondary_diameter_mm is None or secondary_depth_mm is None:
+                raise ValueError(
+                    "Counterbore requires secondary_diameter_mm (counterbore diameter) and secondary_depth_mm."
+                )
+            _feat, result = create_counterbore_hole(
+                app,
+                part_doc,
+                pts,
+                diameter_mm,
+                secondary_diameter_mm,
+                secondary_depth_mm,
+                through=through if depth_mm is None else False,
+                depth_mm=depth_mm,
+                plane=plane,
+                face_spec=face_spec,
+                direction=direction,
+                flat_bottom=flat_bottom,
+                bottom_tip_angle_deg=bottom_tip_angle_deg,
+                name=feature_name or "Counterbore",
+            )
+            return result
+
+        if kind in {"countersink", "csink"}:
+            if secondary_diameter_mm is None:
+                raise ValueError("Countersink requires secondary_diameter_mm (countersink diameter).")
+            _feat, result = create_countersink_hole(
+                app,
+                part_doc,
+                pts,
+                diameter_mm,
+                secondary_diameter_mm,
+                included_angle_deg=included_angle_deg,
+                through=through if depth_mm is None else False,
+                depth_mm=depth_mm,
+                plane=plane,
+                face_spec=face_spec,
+                direction=direction,
+                flat_bottom=flat_bottom,
+                bottom_tip_angle_deg=bottom_tip_angle_deg,
+                name=feature_name or "Countersink",
+            )
+            return result
+
+        if kind == "spotface":
+            if secondary_diameter_mm is None or secondary_depth_mm is None:
+                raise ValueError("Spotface requires secondary_diameter_mm and secondary_depth_mm.")
+            _feat, result = create_spotface_hole(
+                app,
+                part_doc,
+                pts,
+                diameter_mm,
+                secondary_diameter_mm,
+                secondary_depth_mm,
+                through=through if depth_mm is None else False,
+                depth_mm=depth_mm,
+                plane=plane,
+                face_spec=face_spec,
+                direction=direction,
+                flat_bottom=flat_bottom,
+                bottom_tip_angle_deg=bottom_tip_angle_deg,
+                name=feature_name or "Spotface",
+            )
+            return result
+
+        if kind in {"tapped", "tap", "threaded"}:
+            if not thread_size:
+                raise ValueError("Tapped hole requires thread_size (e.g. 'M6', 'M8x1.25', 'M10x1.5').")
+            _feat, result = create_tapped_hole(
+                app,
+                part_doc,
+                pts,
+                thread_size,
+                pitch_mm=pitch_mm,
+                thread_type=thread_type,
+                thread_class=thread_class,
+                right_handed=right_handed,
+                full_depth=full_depth,
+                thread_depth_mm=thread_depth_mm,
+                through=through if depth_mm is None else False,
+                depth_mm=depth_mm,
+                head_type=head_type,
+                counterbore_diameter_mm=secondary_diameter_mm if head_type == "counterbore" else None,
+                counterbore_depth_mm=secondary_depth_mm if head_type == "counterbore" else None,
+                countersink_diameter_mm=secondary_diameter_mm if head_type == "countersink" else None,
+                countersink_angle_deg=included_angle_deg,
+                plane=plane,
+                face_spec=face_spec,
+                direction=direction,
+                flat_bottom=flat_bottom,
+                bottom_tip_angle_deg=bottom_tip_angle_deg,
+                name=feature_name,
+            )
+            return result
+
+        if kind in {"slot", "straight_slot", "semicircular_slot"}:
+            if slot_end_x_mm is None or slot_end_y_mm is None:
+                raise ValueError("Slot requires slot_end_x_mm and slot_end_y_mm.")
+            w = slot_width_mm if slot_width_mm is not None else diameter_mm
+            _feat, result = add_slot(
+                app,
+                part_doc,
+                [center_x_mm, center_y_mm],
+                [slot_end_x_mm, slot_end_y_mm],
+                w,
+                depth_mm=depth_mm,
+                through=through if depth_mm is None else False,
+                operation=slot_operation,
+                plane=plane,
+                face_spec=face_spec,
+                direction=direction,
+                name=feature_name or "StraightSlot",
+            )
+            return result
+
+        return {
+            "ok": False,
+            "status": "fail",
+            "error": (
+                f"Unsupported feature_kind '{feature_kind}'. Expected one of: "
+                "through, blind, drilled, counterbore, countersink, spotface, tapped, slot."
+            ),
+        }
+    except Exception as exc:
+        payload = {"ok": False, "status": "fail", **classify_session_error(exc)}
+        diag = getattr(exc, "diagnostics", None)
+        if diag is not None:
+            payload["diagnostics"] = diag
+        return payload
+
+
+def inv_pattern(
+    pattern_type: str = "rectangular",
+    feature_names: str | list[str] | None = None,
+    count: int = 2,
+    spacing_mm: float = 10.0,
+    direction: str | list[float] = "X",
+    natural_direction: bool = True,
+    spacing_type: str = "default",
+    second_count: int = 1,
+    second_spacing_mm: float | None = None,
+    second_direction: str | list[float] | None = None,
+    second_natural_direction: bool = True,
+    second_spacing_type: str = "default",
+    axis: str = "Z",
+    axis_edge_spec: dict[str, Any] | None = None,
+    axis_face_spec: dict[str, Any] | None = None,
+    angle_deg: float = 360.0,
+    equal_spacing: bool = True,
+    midplane: bool = False,
+    compute_type: str = "identical",
+    pattern_bodies: bool = False,
+    body_indices: list[int] | None = None,
+    feature_name: str | None = None,
+) -> dict[str, Any]:
+    """Create a 1D/2D rectangular (linear) or circular pattern of features or solid bodies."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        part_doc, _comp_def = get_active_part_document(app)
+        ptype = str(pattern_type or "rectangular").strip().lower()
+
+        if ptype in {"rectangular", "linear"}:
+            _feat, result = rectangular_pattern(
+                app,
+                part_doc,
+                feature_names,
+                direction=direction,
+                spacing_mm=spacing_mm,
+                count=count,
+                natural_direction=natural_direction,
+                spacing_type=spacing_type,
+                midplane_x=midplane,
+                second_direction=second_direction,
+                second_spacing_mm=second_spacing_mm,
+                second_count=second_count,
+                second_natural_direction=second_natural_direction,
+                second_spacing_type=second_spacing_type,
+                compute_type=compute_type,
+                pattern_bodies=pattern_bodies,
+                body_indices=body_indices,
+                feature_name=feature_name,
+            )
+            return result
+
+        if ptype == "circular":
+            _feat, result = circular_pattern(
+                app,
+                part_doc,
+                feature_names,
+                axis=axis,
+                count=count,
+                angle_deg=angle_deg,
+                equal_spacing=equal_spacing,
+                natural_direction=natural_direction,
+                midplane=midplane,
+                compute_type=compute_type,
+                pattern_bodies=pattern_bodies,
+                body_indices=body_indices,
+                axis_edge_spec=axis_edge_spec,
+                axis_face_spec=axis_face_spec,
+                feature_name=feature_name,
+            )
+            return result
+
+        return {
+            "ok": False,
+            "status": "fail",
+            "error": f"Unsupported pattern_type '{pattern_type}'. Expected 'rectangular', 'linear', or 'circular'.",
+        }
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_mirror_feature(
+    feature_names: str | list[str] | None = None,
+    mirror_plane: str = "YZ",
+    face_spec: dict[str, Any] | None = None,
+    mirror_bodies: bool = False,
+    body_indices: list[int] | None = None,
+    remove_original: bool = False,
+    compute_type: str = "identical",
+    feature_name: str | None = None,
+) -> dict[str, Any]:
+    """Mirror named feature(s) or solid body/bodies across an Origin/named WorkPlane or planar face."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        part_doc, _comp_def = get_active_part_document(app)
+        _feat, result = mirror_feature(
+            app,
+            part_doc,
+            feature_names,
+            mirror_plane=mirror_plane,
+            face_spec=face_spec,
+            mirror_bodies=mirror_bodies,
+            body_indices=body_indices,
+            remove_original=remove_original,
+            compute_type=compute_type,
+            feature_name=feature_name,
+        )
+        return result
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_list_features() -> dict[str, Any]:
+    """List all PartFeatures on the active part with HealthStatus, suppression, and solid-body summary."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        part_doc, _comp_def = get_active_part_document(app)
+        return list_features(part_doc)
+    except Exception as exc:
+        return {"ok": False, "status": "blocked", **classify_session_error(exc)}
+
+
+def inv_set_feature_suppressed(
+    feature_name: str,
+    suppressed: bool = True,
+) -> dict[str, Any]:
+    """Suppress or unsuppress a named PartFeature on the active part inside a transaction."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        part_doc, _comp_def = get_active_part_document(app)
+        return set_feature_suppressed(app, part_doc, feature_name, suppressed=suppressed)
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_delete_feature(
+    feature_name: str,
+    retain_consumed_sketches: bool = False,
+    retain_dependent_features: bool = False,
+    retain_dependent_work_features: bool = False,
+) -> dict[str, Any]:
+    """Delete a named PartFeature from the active part inside an Inventor transaction."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        part_doc, _comp_def = get_active_part_document(app)
+        return delete_feature(
+            app,
+            part_doc,
+            feature_name,
+            retain_consumed_sketches=retain_consumed_sketches,
+            retain_dependent_features=retain_dependent_features,
+            retain_dependent_work_features=retain_dependent_work_features,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
 
 
 # ---------------------------------------------------------------------------
@@ -1015,6 +1679,548 @@ def build_registry() -> ToolRegistry:
             min_major=25,
             effect="read",
             handler=inv_check_sketch_quality,
+        )
+    )
+
+    # Phase 1B-1b 3D Part Modeling, ISO Metric Holes/Slots, Patterns & Mirror Tools
+    reg.register(
+        ToolEntry(
+            name="inv_new_document",
+            category="documents",
+            summary="Create a new Metric Autodesk Inventor document (.ipt, .iam, .idw, or .dwg) with MMGS units.",
+            description=(
+                "Creates a new Autodesk Inventor part, sheet_metal, assembly, or drawing document from "
+                "resolved Metric/company templates inside silent_operation and verifies MMGS units (mm/deg)."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "doc_type": {
+                        "type": "string",
+                        "enum": ["part", "sheet_metal", "assembly", "drawing_idw", "drawing_dwg"],
+                        "default": "part",
+                        "description": "Document type to create.",
+                    },
+                    "template_path": {
+                        "type": ["string", "null"],
+                        "description": "Optional explicit template file path overriding Metric template discovery.",
+                    },
+                    "create_visible": {
+                        "type": "boolean",
+                        "default": True,
+                        "description": "Open the new document visibly in Inventor.",
+                    },
+                },
+                "additionalProperties": False,
+            },
+            keywords=("new", "document", "part", "ipt", "template", "metric", "mmgs"),
+            min_major=25,
+            effect="write",
+            handler=inv_new_document,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_create_basic_part",
+            category="modeling",
+            summary="Create a Metric box or cylinder .ipt part with health/bbox verification and optional save.",
+            description=(
+                "Creates a new Metric PartDocument, sketches a centered circle or rectangle, extrudes it, "
+                "verifies Update2(True) health and bounding box in mm, fits camera, and optionally saves "
+                "strictly inside CAD-Workspace\\Inventor."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "shape": {
+                        "type": "string",
+                        "enum": ["cylinder", "box"],
+                        "default": "cylinder",
+                        "description": "Basic solid primitive shape.",
+                    },
+                    "plane": {
+                        "type": "string",
+                        "default": "XY",
+                        "description": "Origin sketch plane ('XY', 'XZ', 'YZ' or alias).",
+                    },
+                    "width_mm": {"type": "number", "exclusiveMinimum": 0, "default": 80.0},
+                    "height_mm": {"type": "number", "exclusiveMinimum": 0, "default": 60.0},
+                    "radius_mm": {"type": "number", "exclusiveMinimum": 0, "default": 25.0},
+                    "depth_mm": {"type": "number", "exclusiveMinimum": 0, "default": 50.0},
+                    "template_path": {"type": ["string", "null"]},
+                    "output_path": {
+                        "type": ["string", "null"],
+                        "description": "Optional .ipt save path strictly inside CAD-Workspace\\Inventor.",
+                    },
+                },
+                "additionalProperties": False,
+            },
+            keywords=("basic", "part", "box", "cylinder", "create", "ipt", "extrude"),
+            min_major=25,
+            effect="write",
+            handler=inv_create_basic_part,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_create_work_plane",
+            category="modeling",
+            summary="Create an offset or angled WorkPlane on the active part from a plane or planar face.",
+            description=(
+                "Creates a WorkPlane via WorkPlanes.AddByPlaneAndOffset (mm -> cm) or "
+                "WorkPlanes.AddByLinePlaneAndAngle (deg -> rad) inside an Inventor transaction."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "mode": {
+                        "type": "string",
+                        "enum": ["offset", "angled"],
+                        "default": "offset",
+                        "description": "WorkPlane construction mode.",
+                    },
+                    "base_plane": {"type": "string", "default": "XY"},
+                    "offset_mm": {"type": "number", "default": 10.0},
+                    "axis": {"type": "string", "default": "X"},
+                    "angle_deg": {"type": "number", "default": 45.0},
+                    "face_spec": {
+                        "type": ["object", "null"],
+                        "description": "Optional inv_edge_select face filter selecting a planar B-Rep base face.",
+                    },
+                    "name": {"type": ["string", "null"]},
+                    "construction": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("workplane", "plane", "offset", "angled", "datum", "reference"),
+            min_major=25,
+            effect="write",
+            handler=inv_create_work_plane,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_sketch_and_extrude",
+            category="modeling",
+            summary="Sketch a 2D profile (circle, rectangle, slot, polygon) on a plane/face and extrude it.",
+            description=(
+                "Creates a PlanarSketch on an Origin/named WorkPlane or resolved planar B-Rep face, "
+                "draws the profile in mm, creates an ExtrudeFeature (join/cut/intersect/new_body; "
+                "distance/through_all/to_face; positive/negative/symmetric; optional taper), updates "
+                "the part, and reports feature health, solid body count, bbox, and sketch quality."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "plane": {"type": "string", "default": "XY"},
+                    "face_spec": {"type": ["object", "null"]},
+                    "shape": {
+                        "type": "string",
+                        "enum": ["circle", "rectangle", "corner_rectangle", "slot", "polygon"],
+                        "default": "circle",
+                    },
+                    "center_x_mm": {"type": "number", "default": 0.0},
+                    "center_y_mm": {"type": "number", "default": 0.0},
+                    "radius_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "width_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "height_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "corner_x2_mm": {"type": ["number", "null"]},
+                    "corner_y2_mm": {"type": ["number", "null"]},
+                    "slot_end_x_mm": {"type": ["number", "null"]},
+                    "slot_end_y_mm": {"type": ["number", "null"]},
+                    "sides": {"type": "integer", "minimum": 3, "maximum": 120, "default": 6},
+                    "operation": {
+                        "type": "string",
+                        "enum": ["join", "boss", "cut", "intersect", "new_body"],
+                        "default": "join",
+                    },
+                    "extent_type": {
+                        "type": "string",
+                        "enum": ["distance", "through_all", "to_face"],
+                        "default": "distance",
+                    },
+                    "distance_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "direction": {
+                        "type": "string",
+                        "enum": ["positive", "negative", "symmetric"],
+                        "default": "positive",
+                    },
+                    "taper_angle_deg": {"type": "number", "default": 0.0},
+                    "sketch_name": {"type": ["string", "null"]},
+                    "feature_name": {"type": ["string", "null"]},
+                    "audit_sketch": {"type": "boolean", "default": True},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("sketch", "extrude", "boss", "cut", "profile", "circle", "rectangle", "slot", "polygon"),
+            min_major=25,
+            effect="write",
+            handler=inv_sketch_and_extrude,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_revolve",
+            category="modeling",
+            summary="Revolve a named PlanarSketch profile around a WorkAxis or sketch centerline.",
+            description=(
+                "Creates a full (360 deg) or angled RevolveFeature from an existing PlanarSketch around "
+                "Origin axis X/Y/Z, a named WorkAxis, or the sketch's centerline inside an Inventor transaction."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["sketch_name"],
+                "properties": {
+                    "sketch_name": {"type": "string", "minLength": 1},
+                    "axis": {"type": "string", "default": "Z"},
+                    "angle_deg": {"type": "number", "exclusiveMinimum": 0, "maximum": 360, "default": 360.0},
+                    "operation": {
+                        "type": "string",
+                        "enum": ["join", "cut", "intersect", "new_body"],
+                        "default": "join",
+                    },
+                    "direction": {
+                        "type": "string",
+                        "enum": ["positive", "negative", "symmetric"],
+                        "default": "positive",
+                    },
+                    "feature_name": {"type": ["string", "null"]},
+                    "audit_sketch": {"type": "boolean", "default": True},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("revolve", "shaft", "turned", "axis", "centerline", "solid"),
+            min_major=25,
+            effect="write",
+            handler=inv_revolve,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_fillet",
+            category="modeling",
+            summary="Apply a constant-radius FilletFeature to geometrically selected B-Rep edges.",
+            description=(
+                "Selects edges deterministically via inv_edge_select into an EdgeCollection, fails loudly "
+                "when 0 edges match, supports dry_run preview, and builds FilletFeatures.AddSimple inside a transaction."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["radius_mm"],
+                "properties": {
+                    "radius_mm": {"type": "number", "exclusiveMinimum": 0},
+                    "edge_spec": {"description": "Single or compound inv_edge_select filter specification."},
+                    "body_index": {"type": ["integer", "null"], "minimum": 1},
+                    "compound_mode": {"type": "string", "enum": ["union", "intersection"], "default": "union"},
+                    "automatic_edge_chain": {"type": "boolean", "default": False},
+                    "dry_run": {"type": "boolean", "default": False},
+                    "feature_name": {"type": ["string", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("fillet", "round", "radius", "edge", "brep", "convex", "concave"),
+            min_major=25,
+            effect="write",
+            handler=inv_fillet,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_chamfer",
+            category="modeling",
+            summary="Apply an equal-distance, distance-angle, or two-distance ChamferFeature on selected edges.",
+            description=(
+                "Selects B-Rep edges via inv_edge_select, resolves reference face when needed for "
+                "distance_angle or two_distances modes, supports dry_run preview, and builds ChamferFeatures."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["distance_mm"],
+                "properties": {
+                    "distance_mm": {"type": "number", "exclusiveMinimum": 0},
+                    "chamfer_type": {
+                        "type": "string",
+                        "enum": ["equal_distance", "distance_angle", "two_distances"],
+                        "default": "equal_distance",
+                    },
+                    "angle_deg": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 90, "default": 45.0},
+                    "distance_two_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "edge_spec": {"description": "Single or compound inv_edge_select filter specification."},
+                    "face_spec": {"type": ["object", "null"]},
+                    "body_index": {"type": ["integer", "null"], "minimum": 1},
+                    "compound_mode": {"type": "string", "enum": ["union", "intersection"], "default": "union"},
+                    "automatic_edge_chain": {"type": "boolean", "default": False},
+                    "dry_run": {"type": "boolean", "default": False},
+                    "feature_name": {"type": ["string", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("chamfer", "bevel", "distance", "angle", "edge", "brep"),
+            min_major=25,
+            effect="write",
+            handler=inv_chamfer,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_shell",
+            category="modeling",
+            summary="Hollow the active solid with a uniform wall-thickness ShellFeature.",
+            description=(
+                "Creates a ShellFeature (inside, outside, or both) with wall thickness in mm and optional "
+                "removed planar faces resolved via inv_edge_select FaceCollection."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["thickness_mm"],
+                "properties": {
+                    "thickness_mm": {"type": "number", "exclusiveMinimum": 0},
+                    "direction": {
+                        "type": "string",
+                        "enum": ["inside", "outside", "both"],
+                        "default": "inside",
+                    },
+                    "face_spec": {"type": ["object", "null"]},
+                    "body_index": {"type": ["integer", "null"], "minimum": 1},
+                    "dry_run": {"type": "boolean", "default": False},
+                    "feature_name": {"type": ["string", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("shell", "hollow", "wall", "thickness", "enclosure", "face"),
+            min_major=25,
+            effect="write",
+            handler=inv_shell,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_create_hole_feature",
+            category="modeling",
+            summary="Create ISO Metric drilled, CBore, CSink, spotface, tapped holes, or straight slots.",
+            description=(
+                "Builds native Inventor HoleFeatures via SketchHolePlacementDefinition (batch or single "
+                "mm centers) for drilled, counterbore, countersink (default 90 deg ISO/TCVN), spotface, "
+                "and ISO Metric tapped holes (M3-M30, 'ISO Metric profile', class '6H'), or deterministic "
+                "straight slots via PlanarSketch (2 lines + 2 tangent 180-deg arcs) + ExtrudeFeatures."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "feature_kind": {
+                        "type": "string",
+                        "enum": [
+                            "through",
+                            "blind",
+                            "drilled",
+                            "counterbore",
+                            "countersink",
+                            "spotface",
+                            "tapped",
+                            "slot",
+                            "semicircular_slot",
+                        ],
+                        "default": "through",
+                    },
+                    "centers_mm": {
+                        "description": "Batch list of [x_mm, y_mm] hole centers (overrides center_x_mm/center_y_mm).",
+                    },
+                    "center_x_mm": {"type": "number", "default": 0.0},
+                    "center_y_mm": {"type": "number", "default": 0.0},
+                    "diameter_mm": {"type": "number", "exclusiveMinimum": 0, "default": 6.0},
+                    "depth_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "through": {"type": "boolean", "default": True},
+                    "secondary_diameter_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "secondary_depth_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "included_angle_deg": {"type": "number", "minimum": 10.0, "exclusiveMaximum": 170.0, "default": 90.0},
+                    "flat_bottom": {"type": "boolean", "default": True},
+                    "bottom_tip_angle_deg": {"type": "number", "default": 118.0},
+                    "thread_size": {"type": ["string", "null"]},
+                    "pitch_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "thread_type": {"type": "string", "default": "ISO Metric profile"},
+                    "thread_class": {"type": "string", "default": "6H"},
+                    "right_handed": {"type": "boolean", "default": True},
+                    "full_depth": {"type": "boolean", "default": True},
+                    "thread_depth_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "head_type": {
+                        "type": "string",
+                        "enum": ["drilled", "counterbore", "countersink"],
+                        "default": "drilled",
+                    },
+                    "slot_end_x_mm": {"type": ["number", "null"]},
+                    "slot_end_y_mm": {"type": ["number", "null"]},
+                    "slot_width_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "slot_operation": {"type": "string", "enum": ["cut", "join", "new_body"], "default": "cut"},
+                    "plane": {"type": "string", "default": "XY"},
+                    "face_spec": {"type": ["object", "null"]},
+                    "direction": {"type": "string", "enum": ["positive", "negative"], "default": "negative"},
+                    "feature_name": {"type": ["string", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("hole", "tap", "tapped", "thread", "iso", "metric", "counterbore", "countersink", "spotface", "slot"),
+            min_major=25,
+            effect="write",
+            handler=inv_create_hole_feature,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_pattern",
+            category="modeling",
+            summary="Create a 1D/2D RectangularPatternFeature or CircularPatternFeature on features or bodies.",
+            description=(
+                "Patterns named PartFeatures or SurfaceBodies via ObjectCollection and TypeLib-verified "
+                "CreateDefinition + AddByDefinition, with mm spacing / deg angles and post-update health check."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "pattern_type": {
+                        "type": "string",
+                        "enum": ["rectangular", "linear", "circular"],
+                        "default": "rectangular",
+                    },
+                    "feature_names": {"description": "Single feature name or list of feature names to pattern."},
+                    "count": {"type": "integer", "minimum": 2, "default": 2},
+                    "spacing_mm": {"type": "number", "exclusiveMinimum": 0, "default": 10.0},
+                    "direction": {"description": "Origin/named WorkAxis string (e.g. 'X', '-Y') or 3-vector [dx, dy, dz].", "default": "X"},
+                    "natural_direction": {"type": "boolean", "default": True},
+                    "spacing_type": {"type": "string", "enum": ["default", "fitted", "fit_to_path"], "default": "default"},
+                    "second_count": {"type": "integer", "minimum": 1, "default": 1},
+                    "second_spacing_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "second_direction": {"description": "Optional 2nd direction axis or 3-vector for 2D grid."},
+                    "second_natural_direction": {"type": "boolean", "default": True},
+                    "second_spacing_type": {"type": "string", "enum": ["default", "fitted", "fit_to_path"], "default": "default"},
+                    "axis": {"type": "string", "default": "Z"},
+                    "axis_edge_spec": {"type": ["object", "null"]},
+                    "axis_face_spec": {"type": ["object", "null"]},
+                    "angle_deg": {"type": "number", "exclusiveMinimum": 0, "maximum": 360, "default": 360.0},
+                    "equal_spacing": {"type": "boolean", "default": True},
+                    "midplane": {"type": "boolean", "default": False},
+                    "compute_type": {"type": "string", "enum": ["identical", "adjust", "optimized"], "default": "identical"},
+                    "pattern_bodies": {"type": "boolean", "default": False},
+                    "body_indices": {"type": ["array", "null"], "items": {"type": "integer", "minimum": 1}},
+                    "feature_name": {"type": ["string", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("pattern", "rectangular", "linear", "circular", "polar", "array", "bolt_circle"),
+            min_major=25,
+            effect="write",
+            handler=inv_pattern,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_mirror_feature",
+            category="modeling",
+            summary="Mirror named feature(s) or solid body/bodies across a WorkPlane or planar face.",
+            description=(
+                "Creates a MirrorFeature via ObjectCollection and MirrorFeatures.CreateDefinition + "
+                "AddByDefinition across an Origin/named WorkPlane or resolved planar B-Rep face."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "feature_names": {"description": "Single feature name or list of feature names to mirror."},
+                    "mirror_plane": {"type": "string", "default": "YZ"},
+                    "face_spec": {"type": ["object", "null"]},
+                    "mirror_bodies": {"type": "boolean", "default": False},
+                    "body_indices": {"type": ["array", "null"], "items": {"type": "integer", "minimum": 1}},
+                    "remove_original": {"type": "boolean", "default": False},
+                    "compute_type": {"type": "string", "enum": ["identical", "adjust", "optimized"], "default": "identical"},
+                    "feature_name": {"type": ["string", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("mirror", "symmetry", "plane", "feature", "body"),
+            min_major=25,
+            effect="write",
+            handler=inv_mirror_feature,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_list_features",
+            category="modeling",
+            summary="List all PartFeatures on the active part with HealthStatus, suppression, and bbox.",
+            description=(
+                "Enumerates PartComponentDefinition.Features (1-based) and reports each feature's name, "
+                "feature type, HealthStatus, suppression state, solid body count, and bounding box in mm."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {},
+                "additionalProperties": False,
+            },
+            keywords=("features", "tree", "list", "health", "suppressed", "inspect"),
+            min_major=25,
+            effect="read",
+            handler=inv_list_features,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_set_feature_suppressed",
+            category="modeling",
+            summary="Suppress or unsuppress a named PartFeature on the active part inside a transaction.",
+            description=(
+                "Toggles PartFeature.Suppressed inside an Inventor transaction and runs Update2(True) "
+                "health verification."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["feature_name"],
+                "properties": {
+                    "feature_name": {"type": "string", "minLength": 1},
+                    "suppressed": {"type": "boolean", "default": True},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("suppress", "unsuppress", "feature", "toggle", "tree"),
+            min_major=25,
+            effect="write",
+            handler=inv_set_feature_suppressed,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_delete_feature",
+            category="modeling",
+            summary="Delete a named PartFeature from the active part inside an Inventor transaction.",
+            description=(
+                "Calls PartFeature.Delete(retain_consumed_sketches, retain_dependent_features, "
+                "retain_dependent_work_features) inside a transaction and verifies post-update part health."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["feature_name"],
+                "properties": {
+                    "feature_name": {"type": "string", "minLength": 1},
+                    "retain_consumed_sketches": {"type": "boolean", "default": False},
+                    "retain_dependent_features": {"type": "boolean", "default": False},
+                    "retain_dependent_work_features": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("delete", "remove", "feature", "destructive", "tree"),
+            min_major=25,
+            effect="destructive",
+            handler=inv_delete_feature,
         )
     )
 

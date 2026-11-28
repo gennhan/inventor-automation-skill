@@ -241,10 +241,139 @@ class ContainmentEnum(IntEnum):
     kOutsideContainment = 30980
 
 
-class ObjectTypeEnum(IntEnum):
-    """Verified subset of Autodesk Inventor ObjectTypeEnum values for B-Rep & Sketch auditing."""
+class HoleTypeEnum(IntEnum):
+    """Autodesk Inventor HoleTypeEnum values (verified against TypeLib)."""
 
-    # B-Rep topology
+    kDrilledHole = 21505
+    kCounterSinkHole = 21506
+    kCounterBoreHole = 21507
+    kSpotFaceHole = 21508
+
+
+class HolePlacementTypeEnum(IntEnum):
+    """Autodesk Inventor HolePlacementTypeEnum values."""
+
+    kSketchPlacementType = 48897
+    kLinearPlacementType = 48898
+    kConcentricPlacementType = 48899
+    kPointPlacementType = 48900
+
+
+class ThreadTypeEnum(IntEnum):
+    """Autodesk Inventor ThreadTypeEnum values."""
+
+    kStandardThread = 22017
+    kTaperedThread = 22018
+
+
+class ModelDiameterFromThreadEnum(IntEnum):
+    """Autodesk Inventor ModelDiameterFromThreadEnum values."""
+
+    kThreadMajorDiameter = 21761
+    kThreadMinorDiameter = 21762
+    kThreadPitchDiameter = 21763
+    kThreadTapDrillDiameter = 21764
+
+
+class FastenerFitType(IntEnum):
+    """Autodesk Inventor FastenerFitType values for clearance holes."""
+
+    kCloseFitType = 84072097
+    kLooseFitType = 84072098
+    kNormalFitType = 84072099
+
+
+class ChamferDefinitionTypeEnum(IntEnum):
+    """Autodesk Inventor ChamferDefinitionTypeEnum values."""
+
+    kDistance = 26881
+    kDistanceAndAngle = 26882
+    kTwoDistances = 26883
+
+
+class FilletTypeEnum(IntEnum):
+    """Autodesk Inventor FilletTypeEnum values."""
+
+    kEdgeFillet = 61697
+    kFaceFillet = 61698
+    kFullRoundFillet = 61699
+
+
+class ShellDirectionEnum(IntEnum):
+    """Autodesk Inventor ShellDirectionEnum values."""
+
+    kInsideShellDirection = 41217
+    kOutsideShellDirection = 41218
+    kBothSidesShellDirection = 41219
+
+
+class PatternSpacingTypeEnum(IntEnum):
+    """Autodesk Inventor PatternSpacingTypeEnum values for RectangularPatternFeatures."""
+
+    kDefault = 33537
+    kFitted = 33538
+    kFitToPathLength = 33539
+
+
+class PatternComputeTypeEnum(IntEnum):
+    """Autodesk Inventor PatternComputeTypeEnum values for Pattern and Mirror features."""
+
+    kIdenticalCompute = 47361
+    kAdjustToModelCompute = 47362
+    kOptimizedCompute = 47363
+
+
+class PatternOrientationEnum(IntEnum):
+    """Autodesk Inventor PatternOrientationEnum values."""
+
+    kIdentical = 33793
+    kAdjustToDirection1 = 33794
+    kAdjustToDirection2 = 33795
+
+
+class PatternPositioningMethodEnum(IntEnum):
+    """Autodesk Inventor PatternPositioningMethodEnum values for CircularPatternFeatureDefinition."""
+
+    kFittedPositioningMethod = 113409
+    kIncrementalPositioningMethod = 113410
+
+
+class DimensionOrientationEnum(IntEnum):
+    """Autodesk Inventor DimensionOrientationEnum values for sketch linear dimensions."""
+
+    kHorizontalDim = 19201
+    kVerticalDim = 19202
+    kAlignedDim = 19203
+
+
+class SplineFitMethodEnum(IntEnum):
+    """Autodesk Inventor SplineFitMethodEnum values for SketchSplines.Add."""
+
+    kSmoothSplineFit = 26369
+    kSweetSplineFit = 26370
+    kACADSplineFit = 26371
+
+
+class RibFeatureExtentEnum(IntEnum):
+    """Autodesk Inventor RibFeatureExtentEnum values."""
+
+    kFiniteRibExtent = 93697
+    kToNextRibExtent = 93698
+
+
+class RibThicknessPlaneEnum(IntEnum):
+    """Autodesk Inventor RibThicknessPlaneEnum values."""
+
+    kRibThicknessAtSketchPlane = 93953
+    kRibThicknessAtRoot = 93954
+
+
+class ObjectTypeEnum(IntEnum):
+    """Verified subset of Autodesk Inventor ObjectTypeEnum values for B-Rep, Sketch & Part Features."""
+
+    # B-Rep topology & transient collections
+    kEdgeCollectionObject = 28928
+    kFaceCollectionObject = 40704
     kSurfaceBodyObject = 67118896
     kFaceObject = 67119408
     kEdgeObject = 67120176
@@ -301,8 +430,28 @@ class ObjectTypeEnum(IntEnum):
     kEllipseRadiusDimConstraintObject = 83924224
     kArcLengthDimConstraintObject = 84014336
 
+    # Part modeling features & definitions
+    kChamferFeatureObject = 83909120
+    kCircularPatternFeatureObject = 83909632
+    kExtrudeFeatureObject = 83910656
+    kFilletFeatureObject = 83911680
+    kHoleFeatureObject = 83912192
+    kMirrorFeatureObject = 83913216
+    kRectangularPatternFeatureObject = 83913728
+    kRevolveFeatureObject = 83914240
+    kRibFeatureObject = 83914752
+    kShellFeatureObject = 83915264
+    kHoleTapInfoObject = 83920384
+    kSketchHolePlacementDefinitionObject = 83966720
+    kExtrudeDefinitionObject = 84014080
+    kRectangularPatternFeatureDefinitionObject = 84058624
+    kCircularPatternFeatureDefinitionObject = 84058880
+    kMirrorFeatureDefinitionObject = 84059136
+
 
 # Top-level aliases for convenient direct imports
+PartFeatureExtentEnum = ExtentTypeEnum
+
 kUnknownDocumentObject = int(DocumentTypeEnum.kUnknownDocumentObject)
 kPartDocumentObject = int(DocumentTypeEnum.kPartDocumentObject)
 kAssemblyDocumentObject = int(DocumentTypeEnum.kAssemblyDocumentObject)
@@ -318,6 +467,19 @@ kNewBodyOperation = int(PartFeatureOperationEnum.kNewBodyOperation)
 kPositiveExtentDirection = int(PartFeatureExtentDirectionEnum.kPositiveExtentDirection)
 kNegativeExtentDirection = int(PartFeatureExtentDirectionEnum.kNegativeExtentDirection)
 kSymmetricExtentDirection = int(PartFeatureExtentDirectionEnum.kSymmetricExtentDirection)
+
+kDrilledHole = int(HoleTypeEnum.kDrilledHole)
+kCounterSinkHole = int(HoleTypeEnum.kCounterSinkHole)
+kCounterBoreHole = int(HoleTypeEnum.kCounterBoreHole)
+kSpotFaceHole = int(HoleTypeEnum.kSpotFaceHole)
+
+kInsideShellDirection = int(ShellDirectionEnum.kInsideShellDirection)
+kOutsideShellDirection = int(ShellDirectionEnum.kOutsideShellDirection)
+kBothSidesShellDirection = int(ShellDirectionEnum.kBothSidesShellDirection)
+
+kIdenticalCompute = int(PatternComputeTypeEnum.kIdenticalCompute)
+kAdjustToModelCompute = int(PatternComputeTypeEnum.kAdjustToModelCompute)
+kOptimizedCompute = int(PatternComputeTypeEnum.kOptimizedCompute)
 
 kFirstAngleProjection = int(ProjectionTypeEnum.kFirstAngleProjection)
 kThirdAngleProjection = int(ProjectionTypeEnum.kThirdAngleProjection)
@@ -465,6 +627,47 @@ ANGULAR_DIMENSION_OBJECT_TYPES: frozenset[int] = frozenset(
         int(ObjectTypeEnum.kThreePointAngleDimConstraintObject),
     }
 )
+
+HOLE_TYPE_NAMES: dict[int, str] = {
+    int(HoleTypeEnum.kDrilledHole): "drilled",
+    int(HoleTypeEnum.kCounterSinkHole): "countersink",
+    int(HoleTypeEnum.kCounterBoreHole): "counterbore",
+    int(HoleTypeEnum.kSpotFaceHole): "spotface",
+}
+
+SHELL_DIRECTION_NAMES: dict[int, str] = {
+    int(ShellDirectionEnum.kInsideShellDirection): "inside",
+    int(ShellDirectionEnum.kOutsideShellDirection): "outside",
+    int(ShellDirectionEnum.kBothSidesShellDirection): "both",
+}
+
+FEATURE_OBJECT_TYPE_NAMES: dict[int, str] = {
+    int(ObjectTypeEnum.kExtrudeFeatureObject): "extrude",
+    int(ObjectTypeEnum.kRevolveFeatureObject): "revolve",
+    int(ObjectTypeEnum.kHoleFeatureObject): "hole",
+    int(ObjectTypeEnum.kFilletFeatureObject): "fillet",
+    int(ObjectTypeEnum.kChamferFeatureObject): "chamfer",
+    int(ObjectTypeEnum.kShellFeatureObject): "shell",
+    int(ObjectTypeEnum.kRectangularPatternFeatureObject): "rectangular_pattern",
+    int(ObjectTypeEnum.kCircularPatternFeatureObject): "circular_pattern",
+    int(ObjectTypeEnum.kMirrorFeatureObject): "mirror",
+    int(ObjectTypeEnum.kRibFeatureObject): "rib",
+}
+
+
+def hole_type_name(hole_type: int) -> str:
+    """Return a normalized lowercase label for a HoleTypeEnum integer."""
+    return HOLE_TYPE_NAMES.get(int(hole_type), f"unknown({hole_type})")
+
+
+def shell_direction_name(direction: int) -> str:
+    """Return a normalized lowercase label for a ShellDirectionEnum integer."""
+    return SHELL_DIRECTION_NAMES.get(int(direction), f"unknown({direction})")
+
+
+def feature_object_type_name(obj_type: int) -> str:
+    """Return a normalized lowercase feature kind label for an ObjectTypeEnum integer."""
+    return FEATURE_OBJECT_TYPE_NAMES.get(int(obj_type), f"feature({obj_type})")
 
 
 def major_to_year(major: int) -> int | None:

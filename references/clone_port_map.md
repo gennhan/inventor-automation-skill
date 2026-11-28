@@ -102,15 +102,25 @@ Completed and unit-tested with 100% TypeLib-verified COM enums (`{D98A091D-3A0F-
 
 ---
 
-## 5. Planned CAD-Specific Ports (Remaining Phases 1B, 2, and 3)
+## 5. Phase 1B-1b (Completed: 3D Part Modeling, ISO Metric Holes/Slots, Patterns & Mirror)
 
-### Phase 1B (Remaining): 3D Part Modeling, Export, and Visual Review
+Completed and unit-tested with 100% TypeLib-verified COM signatures and enums (`{D98A091D-3A0F-4C3E-B36E-61F62068D488}`):
+
+| Source SolidWorks Module | Completed Inventor Module | Porting & Inventor 2021-2027 COM TypeLib Nuances |
+| :--- | :--- | :--- |
+| `scripts/sw_enums` / `swconst` | `scripts/inv_enums.py` | Extended with TypeLib-verified `HoleTypeEnum` (`21505..21508`), `HolePlacementTypeEnum`, `ThreadTypeEnum`, `ModelDiameterFromThreadEnum`, `FastenerFitType`, `ChamferDefinitionTypeEnum` (`26881..26883`), `FilletTypeEnum` (`61697..61699`), `ShellDirectionEnum` (`41217..41219`), `PatternSpacingTypeEnum` (`33537..33539`), `PatternComputeTypeEnum` (`47361..47363`), `PatternOrientationEnum`, `PatternPositioningMethodEnum`, `DimensionOrientationEnum`, `SplineFitMethodEnum`, `RibFeatureExtentEnum`, `RibThicknessPlaneEnum`, and Part Feature `ObjectTypeEnum` constants. |
+| `scripts/sw_part.py` | `scripts/inv_part.py` | Metric `.ipt` creation via `resolve_metric_templates()` + MMGS confirmation (`ensure_mmgs_units`); offset (`WorkPlanes.AddByPlaneAndOffset`) & angled (`WorkPlanes.AddByLinePlaneAndAngle`) WorkPlanes and WorkAxes; 2D sketch engine on Origin planes, named WorkPlanes, or planar B-Rep faces (`inv_edge_select`) with rectangles (`AddAsTwoPointCenteredRectangle`/`AddAsTwoPointRectangle`), circles, arcs, polygons (`AddAsPolygon`), centerlines, splines, deterministic tangent slots, `GeometricConstraints`, driving `DimensionConstraints` (`mm`/`deg`), and post-sketch audit via `inv_sketch_quality`. Solid features wrapped in `inventor_transaction()` + mandatory `doc.Update2(True)` health/body-count/bbox verification: `ExtrudeFeatures.CreateExtrudeDefinition` + `SetDistanceExtent`/`SetThroughAllExtent`/`SetToExtent` + `Add` (preferred over `AddByDistanceExtent` for unified taper & direction control), `RevolveFeatures.AddFull` / `AddByAngle`, `FilletFeatures.AddSimple` via `EdgeCollection` (fail-loud on 0 edges + `dry_run`), `ChamferFeatures.AddUsingDistance` / `AddUsingDistanceAndAngle` / `AddUsingTwoDistances` (reference `Face` required for distance-angle and two-distances), `ShellFeatures.CreateShellDefinition` + `Add` via `FaceCollection`, `RibFeatures`, and feature tree listing/suppression/deletion. |
+| `scripts/sw_hole_features.py` | `scripts/inv_hole_features.py` | Native `HoleFeatures` + `CreateSketchPlacementDefinition(ObjectCollection[SketchPoint])` supporting single or batch 2D hole centers on planes or planar faces: drilled (`through_all` / `blind` with optional `FlatBottom` and `BottomTipAngle`), counterbore (`AddCBoreByThroughAllExtent` / `AddCBoreByDistanceExtent`), countersink (`AddCSinkBy*`, default `90 deg` per ISO/TCVN), spotface (`AddSpotFaceBy*`), and ISO Metric tapped holes (`CreateTapInfo(RightHanded, ThreadType, ThreadDesignation, Class, FullTapDepth[, ThreadDepth])` with `"ISO Metric profile"`, `"6H"`, ISO 261 `M3`-`M30` coarse/fine pitch table, and optional `ThreadDepth` omitted when `FullTapDepth=True`). Straight slots (`add_slot` / `create_semicircular_slot`) use deterministic `PlanarSketch (2 parallel lines + 2 tangent 180-deg arcs) + ExtrudeFeatures` on Major 25-30 with capability-gated notice for Major >= 31 (`inv_capability_probe`). |
+| `scripts/sw_pattern.py` | `scripts/inv_pattern.py` | Uses `TransientObjects.CreateObjectCollection()` (never `EdgeCollection`) for parent `PartFeature` or `SurfaceBody` lists, paired with TypeLib-verified `CreateDefinition` + `AddByDefinition`: `RectangularPatternFeatures` (1D/2D arrays resolving cardinal axes to Origin `WorkAxes` or arbitrary vectors to parallel linear B-Rep edges), `CircularPatternFeatures` (`deg -> rad`, `FitWithinAngle` + `PatternPositioningMethodEnum`), and `MirrorFeatures` (`WorkPlane` or planar B-Rep face, optional `MirrorOfBody` / `RemoveOriginal`). All verified via `update_and_verify_part()`. |
+
+---
+
+## 6. Planned CAD-Specific Ports (Remaining Phases 1B, 2, and 3)
+
+### Phase 1B (Remaining): Measurement, Export, Visual Review, Appearance, and Spec Builder
 
 | Source SolidWorks Module | Planned Inventor Module | Key Inventor API Mechanics |
 | :--- | :--- | :--- |
-| `scripts/sw_part.py` | `scripts/inv_part.py` | `PartComponentDefinition`, `WorkPlanes.Item(1..3)` (`YZ/XZ/XY`), `PlanarSketches.Add`, `Profiles.AddForSolid`, `ExtrudeFeatures`, `RevolveFeatures`, `FilletFeatures`, `ChamferFeatures`, `ShellFeatures`. |
-| `scripts/sw_hole_features.py` | `scripts/inv_hole_features.py` | `HoleFeatures.AddDrilledByThroughAllExtent` / `AddCBoreByDistanceExtent` / `AddCSinkByDistanceExtent`; slots default to `PlanarSketch + ExtrudeCut` unless `Major >= 31` (`slot_feature`). |
-| `scripts/sw_pattern.py` | `scripts/inv_pattern.py` | `RectangularPatternFeatures`, `CircularPatternFeatures`, `MirrorFeatures` using `ObjectCollection`. |
 | `scripts/sw_measure.py` | `scripts/inv_measure.py` | `SurfaceBody.RangeBox` (`cm -> mm`), `MassProperties` (`Mass`, `Volume`, `Area`, `CenterOfMass`), cylindrical hole inspection. |
 | `scripts/sw_export.py` | `scripts/inv_export.py` | Translator Add-ins (`STEP_TRANSLATOR_CLSID`, `PDF_TRANSLATOR_CLSID`), STL/OBJ/DWG export strictly into `CAD-Workspace\Inventor`. |
 | `scripts/sw_review.py` | `scripts/inv_review.py` | `doc.Update2(True)` health check, `ActiveView.Camera` standard orientations (`Iso/Front/Top/Right`), `SaveAsBitmap` PNG pack, and `*_review_report.json` with `inventor_brep` evidence. |

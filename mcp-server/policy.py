@@ -43,6 +43,8 @@ _READ: frozenset[str] = frozenset(
         "inv_select_edges_preview",
         "inv_select_faces_preview",
         "inv_check_sketch_quality",
+        # Phase 1B-1b read-only feature tree inspection
+        "inv_list_features",
         # Planned read-only Phase 1B / Phase 2 / Phase 3 tools
         "inv_measure_geometry",
         "inv_mass_properties",
@@ -59,10 +61,10 @@ _READ: frozenset[str] = frozenset(
 _WRITE: frozenset[str] = frozenset(
     {
         "inv_capture_view_png",
-        # Planned Phase 1B / Phase 2 / Phase 3 write tools
+        # Phase 1B-1b 3D part modeling, ISO Metric holes/slots, patterns, mirror, and feature control
         "inv_new_document",
-        "inv_open_document",
-        "inv_save_document",
+        "inv_create_basic_part",
+        "inv_create_work_plane",
         "inv_sketch_and_extrude",
         "inv_revolve",
         "inv_fillet",
@@ -71,6 +73,10 @@ _WRITE: frozenset[str] = frozenset(
         "inv_create_hole_feature",
         "inv_pattern",
         "inv_mirror_feature",
+        "inv_set_feature_suppressed",
+        # Planned Phase 1B / Phase 2 / Phase 3 write tools
+        "inv_open_document",
+        "inv_save_document",
         "inv_set_appearance",
         "inv_export_active",
         "inv_review_active",
@@ -88,6 +94,7 @@ _WRITE: frozenset[str] = frozenset(
 # Bulk or potentially data-losing operations.
 _DESTRUCTIVE: frozenset[str] = frozenset(
     {
+        "inv_delete_feature",
         "inv_close_documents",
         "inv_pack_and_go",
         "inv_batch_export_files",
@@ -108,6 +115,20 @@ _NOTES: dict[str, str] = {
     "inv_select_edges_preview": "Read-only geometric edge filter preview returning matched counts, descriptors, and rejection diagnostics.",
     "inv_select_faces_preview": "Read-only geometric face filter preview returning matched counts, descriptors, and rejection diagnostics.",
     "inv_check_sketch_quality": "Read-only PlanarSketch audit (ConstraintStatus, HealthStatus, mm/deg dimensions, open loops, Ground count).",
+    "inv_list_features": "Read-only PartFeatures tree inspection reporting HealthStatus, suppression, solid body count, and bounding box.",
+    "inv_new_document": "Creates a new Metric Autodesk Inventor document (.ipt/.iam/.idw/.dwg) from resolved templates.",
+    "inv_create_basic_part": "Creates a Metric box or cylinder .ipt part and optionally saves it inside CAD-Workspace\\Inventor.",
+    "inv_create_work_plane": "Adds an offset or angled WorkPlane to the active part inside an Inventor transaction.",
+    "inv_sketch_and_extrude": "Creates a 2D sketch profile and ExtrudeFeature on the active part inside an Inventor transaction.",
+    "inv_revolve": "Creates a RevolveFeature from a named PlanarSketch on the active part inside an Inventor transaction.",
+    "inv_fillet": "Applies a constant-radius FilletFeature to geometrically selected edges (dry_run previews without mutating).",
+    "inv_chamfer": "Applies a ChamferFeature (equal_distance, distance_angle, two_distances) to geometrically selected edges.",
+    "inv_shell": "Hollows the active solid with a ShellFeature (inside/outside/both) and optional removed faces.",
+    "inv_create_hole_feature": "Creates ISO Metric drilled, CBore, CSink, spotface, tapped holes, or deterministic straight slots on the active part.",
+    "inv_pattern": "Creates a 1D/2D RectangularPatternFeature or CircularPatternFeature on features or solid bodies.",
+    "inv_mirror_feature": "Creates a MirrorFeature on features or solid bodies across a WorkPlane or planar face.",
+    "inv_set_feature_suppressed": "Suppresses or unsuppresses a named feature on the active part inside an Inventor transaction.",
+    "inv_delete_feature": "Deletes a named PartFeature from the active part; dependent features/sketches may be removed.",
     "inv_close_documents": "May close open Inventor documents; unsaved changes can be lost.",
     "inv_pack_and_go": "Copies assembly and referenced files into a destination folder and may overwrite targets.",
     "inv_batch_export_files": "Writes multiple exported CAD/PDF files to disk and may overwrite existing outputs.",
@@ -126,6 +147,7 @@ _ACTIVE_DOCUMENT_WRITES: frozenset[str] = frozenset(
         "inv_capture_view_png",
         "inv_save_document",
         "inv_close_documents",
+        "inv_create_work_plane",
         "inv_sketch_and_extrude",
         "inv_revolve",
         "inv_fillet",
@@ -134,6 +156,8 @@ _ACTIVE_DOCUMENT_WRITES: frozenset[str] = frozenset(
         "inv_create_hole_feature",
         "inv_pattern",
         "inv_mirror_feature",
+        "inv_set_feature_suppressed",
+        "inv_delete_feature",
         "inv_set_appearance",
         "inv_export_active",
         "inv_review_active",

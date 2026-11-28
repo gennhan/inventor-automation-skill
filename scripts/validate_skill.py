@@ -49,6 +49,10 @@ REQUIRED_FILES = [
     "scripts/inv_entity_reference.py",
     "scripts/inv_edge_select.py",
     "scripts/inv_sketch_quality.py",
+    # Phase 1B-1b 3D part modeling, ISO Metric holes/slots, and patterns/mirror
+    "scripts/inv_part.py",
+    "scripts/inv_hole_features.py",
+    "scripts/inv_pattern.py",
     # Phase 1A MCP server & governance layer
     "mcp-server/discovery.py",
     "mcp-server/policy.py",
@@ -69,6 +73,7 @@ REQUIRED_FILES = [
     "tests/test_inv_phase0.py",
     "tests/test_inv_phase1a.py",
     "tests/test_inv_phase1b1a.py",
+    "tests/test_inv_phase1b1b.py",
 ]
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
