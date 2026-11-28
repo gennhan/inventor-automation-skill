@@ -50,11 +50,15 @@ from inv_connect import (  # noqa: E402
     iter_com_collection,
 )
 from inv_doctor import run_doctor  # noqa: E402
+from inv_edge_select import preview_select_edges, preview_select_faces  # noqa: E402
+from inv_entity_reference import inspect_part_entities  # noqa: E402
 from inv_enums import (  # noqa: E402
     document_type_name,
     major_to_year,
     units_type_name,
 )
+from inv_session import InventorSession, classify_session_error, get_active_part_document  # noqa: E402
+from inv_sketch_quality import audit_active_sketch  # noqa: E402
 
 
 def _resolve_workspace_output(candidate: str | Path) -> Path:
@@ -371,6 +375,96 @@ def inv_drive_sizing(
 
     has_fail = any(check.get("status") == "fail" for check in result.get("checks", []))
     return {"ok": not has_fail, **result}
+
+
+# ---------------------------------------------------------------------------
+# Phase 1B-1a Read-Only Session, B-Rep, Selection Preview & Sketch Audit Tools
+# ---------------------------------------------------------------------------
+
+
+def inv_session_snapshot() -> dict[str, Any]:
+    """Return a read-only snapshot of the attached Inventor session, active .ipj, and Origin planes."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        inv = InventorSession(app=app, keep_open=True, ensure_visible=False, zoom_to_fit=False)
+        return inv.snapshot()
+    except Exception as exc:
+        return {"ok": False, **classify_session_error(exc)}
+
+
+def inv_inspect_entities(
+    body_index: int | None = None,
+    include_faces: bool = True,
+    include_edges: bool = True,
+    max_faces: int = 200,
+    max_edges: int = 500,
+) -> dict[str, Any]:
+    """Inspect B-Rep bodies, faces, and edges of the active PartDocument in MMGS with geometry signatures."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        part_doc, _comp_def = get_active_part_document(app)
+        return inspect_part_entities(
+            part_doc,
+            body_index=body_index,
+            include_faces=include_faces,
+            include_edges=include_edges,
+            max_faces=max_faces,
+            max_edges=max_edges,
+        )
+    except Exception as exc:
+        return {"ok": False, **classify_session_error(exc)}
+
+
+def inv_select_edges_preview(
+    edge_spec: dict[str, Any] | list[dict[str, Any]] | None = None,
+    body_index: int | None = None,
+    compound_mode: str = "union",
+) -> dict[str, Any]:
+    """Preview programmatic B-Rep edge selection filters on the active part without mutating it."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        part_doc, _comp_def = get_active_part_document(app)
+        return preview_select_edges(
+            part_doc,
+            edge_spec=edge_spec,
+            body_index=body_index,
+            compound_mode=compound_mode,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "error", **classify_session_error(exc)}
+
+
+def inv_select_faces_preview(
+    face_spec: dict[str, Any] | None = None,
+    body_index: int | None = None,
+) -> dict[str, Any]:
+    """Preview programmatic B-Rep face selection filters on the active part without mutating it."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        part_doc, _comp_def = get_active_part_document(app)
+        return preview_select_faces(
+            part_doc,
+            face_spec=face_spec,
+            body_index=body_index,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "error", **classify_session_error(exc)}
+
+
+def inv_check_sketch_quality(
+    sketch_name: str | None = None,
+    check_profiles: bool = True,
+) -> dict[str, Any]:
+    """Audit active or named PlanarSketch(es) for constraint status, mm/deg dimensions, and loop health."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        return audit_active_sketch(
+            app,
+            sketch_name=sketch_name,
+            check_profiles=check_profiles,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "blocked", **classify_session_error(exc)}
 
 
 # ---------------------------------------------------------------------------
@@ -747,6 +841,180 @@ def build_registry() -> ToolRegistry:
             min_major=25,
             effect="read",
             handler=inv_drive_sizing,
+        )
+    )
+
+    # Phase 1B-1a Session, B-Rep Topology, Edge/Face Preview & Sketch Quality Tools
+    reg.register(
+        ToolEntry(
+            name="inv_session_snapshot",
+            category="diagnostics",
+            summary="Capture a read-only snapshot of the attached Inventor session, active .ipj, and Origin planes.",
+            description=(
+                "Attaches to the running Autodesk Inventor instance without launching a new process and "
+                "reports version metadata, active Design Project (.ipj), CAD workspace root, open document "
+                "count, active document summary, and 1-based Origin WorkPlanes (YZ, XZ, XY)."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {},
+                "additionalProperties": False,
+            },
+            keywords=("session", "snapshot", "workplane", "origin", "ipj", "workspace", "active"),
+            min_major=25,
+            effect="read",
+            handler=inv_session_snapshot,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_inspect_entities",
+            category="inspection",
+            summary="Inspect B-Rep SurfaceBodies, Faces, and Edges of the active part in mm with geometry signatures.",
+            description=(
+                "Traverses PartComponentDefinition.SurfaceBodies using strict 1-based COM indexing and "
+                "returns deterministic B1:F#/B1:E# entity IDs, surface/curve types, centroids, normals, "
+                "radii/diameters, lengths, areas, convexity, and SHA-256 geometry signatures in mm."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "body_index": {
+                        "type": ["integer", "null"],
+                        "minimum": 1,
+                        "description": "Optional 1-based SurfaceBody index to inspect; null inspects all bodies.",
+                    },
+                    "include_faces": {
+                        "type": "boolean",
+                        "default": True,
+                        "description": "Include face descriptors in the output.",
+                    },
+                    "include_edges": {
+                        "type": "boolean",
+                        "default": True,
+                        "description": "Include edge descriptors in the output.",
+                    },
+                    "max_faces": {
+                        "type": "integer",
+                        "default": 200,
+                        "minimum": 0,
+                        "description": "Maximum number of faces serialized per body.",
+                    },
+                    "max_edges": {
+                        "type": "integer",
+                        "default": 500,
+                        "minimum": 0,
+                        "description": "Maximum number of edges serialized per body.",
+                    },
+                },
+                "additionalProperties": False,
+            },
+            keywords=("brep", "entities", "faces", "edges", "topology", "signature", "inspect", "geometry"),
+            min_major=25,
+            effect="read",
+            handler=inv_inspect_entities,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_select_edges_preview",
+            category="inspection",
+            summary="Preview geometric B-Rep edge selection filters (axis, diameter, bbox, convexity) without mutating the model.",
+            description=(
+                "Evaluates single or compound edge filters (curve_type, axis, length_mm, min/max_length_mm, "
+                "circular, diameter_mm, radius_mm, position_mm, target_x/y/z_mm, min/max_x/y/z_mm, convexity) "
+                "against the active part and returns matched descriptors, counts, and rejection diagnostics."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "edge_spec": {
+                        "description": "Single filter dictionary or list of compound filter dictionaries.",
+                    },
+                    "body_index": {
+                        "type": ["integer", "null"],
+                        "minimum": 1,
+                        "description": "Optional 1-based SurfaceBody index to restrict inspection.",
+                    },
+                    "compound_mode": {
+                        "type": "string",
+                        "enum": ["union", "intersection"],
+                        "default": "union",
+                        "description": "Combination mode when edge_spec is a list of filters.",
+                    },
+                },
+                "additionalProperties": False,
+            },
+            keywords=("edge", "select", "preview", "filter", "fillet", "chamfer", "convex", "concave", "brep"),
+            min_major=25,
+            effect="read",
+            handler=inv_select_edges_preview,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_select_faces_preview",
+            category="inspection",
+            summary="Preview geometric B-Rep face selection filters (surface_type, normal, area, diameter, bbox) without mutating the model.",
+            description=(
+                "Evaluates face selection filters (surface_type, normal, signed_normal, min/max_area_mm2, "
+                "diameter_mm, radius_mm, target_x/y/z_mm, min/max_x/y/z_mm, feature_name) on the active "
+                "part and returns matched face descriptors and rejection diagnostics."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "face_spec": {
+                        "type": ["object", "null"],
+                        "description": "Geometric face filter dictionary.",
+                    },
+                    "body_index": {
+                        "type": ["integer", "null"],
+                        "minimum": 1,
+                        "description": "Optional 1-based SurfaceBody index to restrict inspection.",
+                    },
+                },
+                "additionalProperties": False,
+            },
+            keywords=("face", "select", "preview", "filter", "plane", "cylinder", "normal", "brep"),
+            min_major=25,
+            effect="read",
+            handler=inv_select_faces_preview,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_check_sketch_quality",
+            category="inspection",
+            summary="Audit active or named PlanarSketch(es) for constraint status, mm/deg dimensions, Ground count, and open loops.",
+            description=(
+                "Inspects PlanarSketch.ConstraintStatus, HealthStatus, entity counts (lines, circles, arcs, "
+                "splines, construction), GeometricConstraints (including Ground/Fix detection), driving vs. "
+                "driven DimensionConstraints converted to mm/deg, degenerate/open loops, and dangling status."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "sketch_name": {
+                        "type": ["string", "null"],
+                        "description": "Optional PlanarSketch name to audit; null audits the active edit sketch or all part sketches.",
+                    },
+                    "check_profiles": {
+                        "type": "boolean",
+                        "default": True,
+                        "description": "Inspect profile paths and open curve endpoints for open contours.",
+                    },
+                },
+                "additionalProperties": False,
+            },
+            keywords=("sketch", "quality", "constraint", "dimension", "fully_constrained", "ground", "loop", "audit"),
+            min_major=25,
+            effect="read",
+            handler=inv_check_sketch_quality,
         )
     )
 

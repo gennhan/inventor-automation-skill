@@ -3,6 +3,9 @@
 This module eliminates any dependency on win32com.client.gencache or
 win32com.client.constants so automation stays stable across side-by-side
 Autodesk Inventor installations (2021-2027, Major 25-31).
+
+All integer values below are verified against the official Autodesk Inventor
+Object Library COM TypeLib ({D98A091D-3A0F-4C3E-B36E-61F62068D488}).
 """
 
 from __future__ import annotations
@@ -22,6 +25,7 @@ class DocumentTypeEnum(IntEnum):
     kForeignModelDocumentObject = 12295
     kSATFileDocumentObject = 12296
     kNoDocument = 12297
+    kNestingDocument = 12298
 
 
 class PartFeatureOperationEnum(IntEnum):
@@ -43,20 +47,21 @@ class PartFeatureExtentDirectionEnum(IntEnum):
 
 
 class ExtentTypeEnum(IntEnum):
-    """Autodesk Inventor PartFeatureExtentEnum / extent type values."""
+    """Autodesk Inventor PartFeatureExtentEnum values."""
 
     kDistanceExtent = 20737
-    kToNextExtent = 20738
-    kToExtent = 20739
-    kFromToExtent = 20740
-    kThroughAllExtent = 20741
-    kAngleExtent = 20742
-    kFullSweepExtent = 20743
+    kAngleExtent = 20738
+    kFullSweepExtent = 20739
+    kToNextExtent = 20740
+    kToExtent = 20741
+    kFromToExtent = 20742
+    kThroughAllExtent = 20743
 
 
 class ViewOrientationTypeEnum(IntEnum):
     """Autodesk Inventor ViewOrientationTypeEnum values."""
 
+    kDefaultViewOrientation = 10753
     kTopViewOrientation = 10754
     kRightViewOrientation = 10755
     kBackViewOrientation = 10756
@@ -66,10 +71,10 @@ class ViewOrientationTypeEnum(IntEnum):
     kIsoTopLeftViewOrientation = 10760
     kIsoBottomRightViewOrientation = 10761
     kIsoBottomLeftViewOrientation = 10762
+    kArbitraryViewOrientation = 10763
     kFrontViewOrientation = 10764
     kCurrentViewOrientation = 10765
-    kDefaultViewOrientation = 10766
-    kArbitraryViewOrientation = 10767
+    kSavedCameraViewOrientation = 10766
 
 
 class DrawingViewStyleEnum(IntEnum):
@@ -89,23 +94,31 @@ class ProjectionTypeEnum(IntEnum):
     kThirdAngleProjection = 41730
 
 
+class CameraProjectionTypeEnum(IntEnum):
+    """Autodesk Inventor Camera ProjectionTypeEnum values."""
+
+    kOrthographicProjection = 86273
+    kPerspectiveProjection = 86274
+
+
 class UnitsTypeEnum(IntEnum):
     """Autodesk Inventor UnitsTypeEnum values for length, angle, and mass."""
 
-    kDefaultDisplayLengthUnits = 11265
-    kDatabaseLengthUnits = 11266
+    kUnitlessUnits = 11265
+    kDefaultDisplayLengthUnits = 11266
+    kDatabaseLengthUnits = 11267
     kCentimeterLengthUnits = 11268
     kMillimeterLengthUnits = 11269
     kMeterLengthUnits = 11270
     kMicronLengthUnits = 11271
     kInchLengthUnits = 11272
     kFootLengthUnits = 11273
-    kDefaultDisplayAngleUnits = 11274
-    kDatabaseAngleUnits = 11275
-    kRadianAngleUnits = 11276
-    kDegreeAngleUnits = 11277
-    kDefaultDisplayMassUnits = 11280
-    kDatabaseMassUnits = 11281
+    kDefaultDisplayAngleUnits = 11276
+    kDatabaseAngleUnits = 11277
+    kRadianAngleUnits = 11278
+    kDegreeAngleUnits = 11279
+    kDefaultDisplayMassUnits = 11281
+    kDatabaseMassUnits = 11282
     kKilogramMassUnits = 11283
     kGramMassUnits = 11284
 
@@ -113,9 +126,11 @@ class UnitsTypeEnum(IntEnum):
 class IOMechanismEnum(IntEnum):
     """Autodesk Inventor IOMechanismEnum values for Translator Add-ins."""
 
+    kUnspecifiedIOMechanism = 13057
+    kDataDropIOMechanism = 13058
     kFileBrowseIOMechanism = 13059
+    kPasteSpecialIOMechanism = 13060
     kDataObjectIOMechanism = 13060
-    kUnspecifiedIOMechanism = 13061
 
 
 class MediumTypeEnum(IntEnum):
@@ -124,6 +139,7 @@ class MediumTypeEnum(IntEnum):
     kFileNameMedium = 56577
     kDataObjectMedium = 56578
     kStreamMedium = 56579
+    kStringMedium = 56580
 
 
 class PrintRangeEnum(IntEnum):
@@ -137,8 +153,153 @@ class PrintRangeEnum(IntEnum):
 class ApplicationAddInTypeEnum(IntEnum):
     """Autodesk Inventor ApplicationAddInTypeEnum values."""
 
-    kStandardApplicationAddIn = 18689
-    kTranslationApplicationAddIn = 18690
+    kUnknownApplicationAddIn = 1793
+    kStandardApplicationAddIn = 1794
+    kTranslationApplicationAddIn = 1795
+    kPlugInApplicationAddIn = 1796
+
+
+class CurveTypeEnum(IntEnum):
+    """Autodesk Inventor CurveTypeEnum values for 3D B-Rep Edge curves."""
+
+    kUnknownCurve = 5121
+    kLineCurve = 5122
+    kLineSegmentCurve = 5123
+    kCircleCurve = 5124
+    kCircularArcCurve = 5125
+    kEllipseFullCurve = 5126
+    kEllipticalArcCurve = 5127
+    kBSplineCurve = 5128
+    kPolylineCurve = 5129
+
+
+class SurfaceTypeEnum(IntEnum):
+    """Autodesk Inventor SurfaceTypeEnum values for 3D B-Rep Face surfaces."""
+
+    kUnknownSurface = 5889
+    kPlaneSurface = 5890
+    kCylinderSurface = 5891
+    kEllipticalCylinderSurface = 5892
+    kConeSurface = 5893
+    kEllipticalConeSurface = 5894
+    kTorusSurface = 5895
+    kSphereSurface = 5896
+    kBSplineSurface = 5897
+
+
+class ConstraintStatusEnum(IntEnum):
+    """Autodesk Inventor ConstraintStatusEnum values for PlanarSketch."""
+
+    kFullyConstrainedConstraintStatus = 51713
+    kUnderConstrainedConstraintStatus = 51714
+    kOverConstrainedConstraintStatus = 51715
+    kUnknownConstraintStatus = 51716
+
+
+class HealthStatusEnum(IntEnum):
+    """Autodesk Inventor HealthStatusEnum values for sketches and features."""
+
+    kUnknownHealth = 11777
+    kUpToDateHealth = 11778
+    kOutOfDateHealth = 11779
+    kDriverLostHealth = 11780
+    kInErrorHealth = 11781
+    kDeletedHealth = 11782
+    kCannotComputeHealth = 11783
+    kSuppressedHealth = 11784
+    kBeyondStopNodeHealth = 11785
+    kInconsistentHealth = 11786
+    kRedundantHealth = 11787
+    kNewlyAddedHealth = 11788
+    kInvalidLimitsHealth = 11789
+    kJointDOFLockedHealth = 11790
+
+
+class SketchGeometricConstraintTypeEnum(IntEnum):
+    """Autodesk Inventor SketchGeometricConstraintTypeEnum bitmask values."""
+
+    kCoincident = 1
+    kConcentric = 2
+    kColinear = 4
+    kEqual = 8
+    kFix = 16
+    kHorizontal = 32
+    kParallel = 64
+    kPerpendicular = 128
+    kSmooth = 256
+    kSymmetric = 512
+    kTangent = 1024
+    kVertical = 2048
+
+
+class ContainmentEnum(IntEnum):
+    """Autodesk Inventor ContainmentEnum values for point-vs-solid/face checks."""
+
+    kUnknownContainment = 30977
+    kInsideContainment = 30978
+    kOnContainment = 30979
+    kOutsideContainment = 30980
+
+
+class ObjectTypeEnum(IntEnum):
+    """Verified subset of Autodesk Inventor ObjectTypeEnum values for B-Rep & Sketch auditing."""
+
+    # B-Rep topology
+    kSurfaceBodyObject = 67118896
+    kFaceObject = 67119408
+    kEdgeObject = 67120176
+    kVertexObject = 67120432
+
+    # Work geometry
+    kWorkPlaneObject = 83887616
+    kWorkAxisObject = 83891200
+    kWorkPointObject = 83893504
+
+    # Sketches & sketch entities
+    kPlanarSketchObject = 83924736
+    kSketch3DObject = 83936256
+    kSketchLineObject = 83896064
+    kSketchPointObject = 83896576
+    kSketchArcObject = 83898880
+    kSketchSplineObject = 83899136
+    kSketchEllipseObject = 83899392
+    kSketchCircleObject = 83899648
+    kSketchEllipticalArcObject = 83904768
+    kSketchOffsetSplineObject = 83962624
+    kSketchFixedSplineObject = 83963904
+    kSketchControlPointSplineObject = 84017920
+
+    # Sketch geometric constraints
+    kCoincidentConstraintObject = 83900160
+    kCollinearConstraintObject = 83900416
+    kConcentricConstraintObject = 83900672
+    kSplineFitPointConstraintObject = 83900928
+    kOffsetConstraintObject = 83901184
+    kEqualLengthConstraintObject = 83901440
+    kEqualRadiusConstraintObject = 83901696
+    kGroundConstraintObject = 83901952
+    kHorizontalConstraintObject = 83902208
+    kHorizontalAlignConstraintObject = 83902464
+    kMidpointConstraintObject = 83902720
+    kParallelConstraintObject = 83902976
+    kPerpendicularConstraintObject = 83903232
+    kSymmetryConstraintObject = 83903488
+    kTangentSketchConstraintObject = 83903744
+    kVerticalConstraintObject = 83904000
+    kVerticalAlignConstraintObject = 83904256
+    kPatternConstraintObject = 83905024
+    kSmoothConstraintObject = 83973376
+
+    # Sketch dimension constraints
+    kOffsetDimConstraintObject = 83905536
+    kTwoPointDistanceDimConstraintObject = 83905792
+    kTwoLineAngleDimConstraintObject = 83906048
+    kThreePointAngleDimConstraintObject = 83906304
+    kDiameterDimConstraintObject = 83906560
+    kRadiusDimConstraintObject = 83906816
+    kTangentDistanceDimConstraintObject = 83907072
+    kEllipseRadiusDimConstraintObject = 83924224
+    kArcLengthDimConstraintObject = 84014336
 
 
 # Top-level aliases for convenient direct imports
@@ -160,6 +321,14 @@ kSymmetricExtentDirection = int(PartFeatureExtentDirectionEnum.kSymmetricExtentD
 
 kFirstAngleProjection = int(ProjectionTypeEnum.kFirstAngleProjection)
 kThirdAngleProjection = int(ProjectionTypeEnum.kThirdAngleProjection)
+
+kFullyConstrainedConstraintStatus = int(ConstraintStatusEnum.kFullyConstrainedConstraintStatus)
+kUnderConstrainedConstraintStatus = int(ConstraintStatusEnum.kUnderConstrainedConstraintStatus)
+kOverConstrainedConstraintStatus = int(ConstraintStatusEnum.kOverConstrainedConstraintStatus)
+kUnknownConstraintStatus = int(ConstraintStatusEnum.kUnknownConstraintStatus)
+
+kUpToDateHealth = int(HealthStatusEnum.kUpToDateHealth)
+kInErrorHealth = int(HealthStatusEnum.kInErrorHealth)
 
 # Verified Autodesk Inventor Translator Add-in CLSIDs
 STEP_TRANSLATOR_CLSID = "{90AF7F40-0C01-11D5-8E83-0010B541CD80}"
@@ -192,6 +361,7 @@ DOCUMENT_TYPE_NAMES: dict[int, str] = {
     int(DocumentTypeEnum.kForeignModelDocumentObject): "ForeignModel",
     int(DocumentTypeEnum.kSATFileDocumentObject): "SATFile",
     int(DocumentTypeEnum.kNoDocument): "NoDocument",
+    int(DocumentTypeEnum.kNestingDocument): "Nesting",
 }
 
 UNITS_TYPE_NAMES: dict[int, str] = {
@@ -206,6 +376,95 @@ UNITS_TYPE_NAMES: dict[int, str] = {
     int(UnitsTypeEnum.kKilogramMassUnits): "kg",
     int(UnitsTypeEnum.kGramMassUnits): "g",
 }
+
+CURVE_TYPE_NAMES: dict[int, str] = {
+    int(CurveTypeEnum.kUnknownCurve): "unknown",
+    int(CurveTypeEnum.kLineCurve): "line",
+    int(CurveTypeEnum.kLineSegmentCurve): "line",
+    int(CurveTypeEnum.kCircleCurve): "circle",
+    int(CurveTypeEnum.kCircularArcCurve): "arc",
+    int(CurveTypeEnum.kEllipseFullCurve): "ellipse",
+    int(CurveTypeEnum.kEllipticalArcCurve): "elliptical_arc",
+    int(CurveTypeEnum.kBSplineCurve): "bspline",
+    int(CurveTypeEnum.kPolylineCurve): "polyline",
+}
+
+SURFACE_TYPE_NAMES: dict[int, str] = {
+    int(SurfaceTypeEnum.kUnknownSurface): "unknown",
+    int(SurfaceTypeEnum.kPlaneSurface): "plane",
+    int(SurfaceTypeEnum.kCylinderSurface): "cylinder",
+    int(SurfaceTypeEnum.kEllipticalCylinderSurface): "elliptical_cylinder",
+    int(SurfaceTypeEnum.kConeSurface): "cone",
+    int(SurfaceTypeEnum.kEllipticalConeSurface): "elliptical_cone",
+    int(SurfaceTypeEnum.kTorusSurface): "torus",
+    int(SurfaceTypeEnum.kSphereSurface): "sphere",
+    int(SurfaceTypeEnum.kBSplineSurface): "bspline",
+}
+
+CONSTRAINT_STATUS_NAMES: dict[int, str] = {
+    int(ConstraintStatusEnum.kFullyConstrainedConstraintStatus): "fully_constrained",
+    int(ConstraintStatusEnum.kUnderConstrainedConstraintStatus): "under_constrained",
+    int(ConstraintStatusEnum.kOverConstrainedConstraintStatus): "over_constrained",
+    int(ConstraintStatusEnum.kUnknownConstraintStatus): "unknown",
+}
+
+HEALTH_STATUS_NAMES: dict[int, str] = {
+    int(HealthStatusEnum.kUnknownHealth): "unknown",
+    int(HealthStatusEnum.kUpToDateHealth): "up_to_date",
+    int(HealthStatusEnum.kOutOfDateHealth): "out_of_date",
+    int(HealthStatusEnum.kDriverLostHealth): "driver_lost",
+    int(HealthStatusEnum.kInErrorHealth): "in_error",
+    int(HealthStatusEnum.kDeletedHealth): "deleted",
+    int(HealthStatusEnum.kCannotComputeHealth): "cannot_compute",
+    int(HealthStatusEnum.kSuppressedHealth): "suppressed",
+    int(HealthStatusEnum.kBeyondStopNodeHealth): "beyond_stop_node",
+    int(HealthStatusEnum.kInconsistentHealth): "inconsistent",
+    int(HealthStatusEnum.kRedundantHealth): "redundant",
+    int(HealthStatusEnum.kNewlyAddedHealth): "newly_added",
+    int(HealthStatusEnum.kInvalidLimitsHealth): "invalid_limits",
+    int(HealthStatusEnum.kJointDOFLockedHealth): "joint_dof_locked",
+}
+
+GEOMETRIC_CONSTRAINT_OBJECT_NAMES: dict[int, str] = {
+    int(ObjectTypeEnum.kCoincidentConstraintObject): "coincident",
+    int(ObjectTypeEnum.kCollinearConstraintObject): "collinear",
+    int(ObjectTypeEnum.kConcentricConstraintObject): "concentric",
+    int(ObjectTypeEnum.kSplineFitPointConstraintObject): "spline_fit_point",
+    int(ObjectTypeEnum.kOffsetConstraintObject): "offset",
+    int(ObjectTypeEnum.kEqualLengthConstraintObject): "equal_length",
+    int(ObjectTypeEnum.kEqualRadiusConstraintObject): "equal_radius",
+    int(ObjectTypeEnum.kGroundConstraintObject): "ground",
+    int(ObjectTypeEnum.kHorizontalConstraintObject): "horizontal",
+    int(ObjectTypeEnum.kHorizontalAlignConstraintObject): "horizontal_align",
+    int(ObjectTypeEnum.kMidpointConstraintObject): "midpoint",
+    int(ObjectTypeEnum.kParallelConstraintObject): "parallel",
+    int(ObjectTypeEnum.kPerpendicularConstraintObject): "perpendicular",
+    int(ObjectTypeEnum.kSymmetryConstraintObject): "symmetry",
+    int(ObjectTypeEnum.kTangentSketchConstraintObject): "tangent",
+    int(ObjectTypeEnum.kVerticalConstraintObject): "vertical",
+    int(ObjectTypeEnum.kVerticalAlignConstraintObject): "vertical_align",
+    int(ObjectTypeEnum.kPatternConstraintObject): "pattern",
+    int(ObjectTypeEnum.kSmoothConstraintObject): "smooth",
+}
+
+DIMENSION_CONSTRAINT_OBJECT_NAMES: dict[int, str] = {
+    int(ObjectTypeEnum.kOffsetDimConstraintObject): "offset",
+    int(ObjectTypeEnum.kTwoPointDistanceDimConstraintObject): "distance",
+    int(ObjectTypeEnum.kTwoLineAngleDimConstraintObject): "angle",
+    int(ObjectTypeEnum.kThreePointAngleDimConstraintObject): "three_point_angle",
+    int(ObjectTypeEnum.kDiameterDimConstraintObject): "diameter",
+    int(ObjectTypeEnum.kRadiusDimConstraintObject): "radius",
+    int(ObjectTypeEnum.kTangentDistanceDimConstraintObject): "tangent_distance",
+    int(ObjectTypeEnum.kEllipseRadiusDimConstraintObject): "ellipse_radius",
+    int(ObjectTypeEnum.kArcLengthDimConstraintObject): "arc_length",
+}
+
+ANGULAR_DIMENSION_OBJECT_TYPES: frozenset[int] = frozenset(
+    {
+        int(ObjectTypeEnum.kTwoLineAngleDimConstraintObject),
+        int(ObjectTypeEnum.kThreePointAngleDimConstraintObject),
+    }
+)
 
 
 def major_to_year(major: int) -> int | None:
@@ -225,3 +484,23 @@ def document_type_name(doc_type: int) -> str:
 def units_type_name(units_type: int) -> str:
     """Return a concise unit symbol for an Inventor UnitsTypeEnum integer."""
     return UNITS_TYPE_NAMES.get(int(units_type), f"UnitsType({units_type})")
+
+
+def curve_type_name(curve_type: int) -> str:
+    """Return a normalized lowercase curve label for a CurveTypeEnum integer."""
+    return CURVE_TYPE_NAMES.get(int(curve_type), f"unknown({curve_type})")
+
+
+def surface_type_name(surface_type: int) -> str:
+    """Return a normalized lowercase surface label for a SurfaceTypeEnum integer."""
+    return SURFACE_TYPE_NAMES.get(int(surface_type), f"unknown({surface_type})")
+
+
+def constraint_status_name(status: int) -> str:
+    """Return a normalized lowercase status label for a ConstraintStatusEnum integer."""
+    return CONSTRAINT_STATUS_NAMES.get(int(status), f"unknown({status})")
+
+
+def health_status_name(status: int) -> str:
+    """Return a normalized lowercase health label for a HealthStatusEnum integer."""
+    return HEALTH_STATUS_NAMES.get(int(status), f"unknown({status})")

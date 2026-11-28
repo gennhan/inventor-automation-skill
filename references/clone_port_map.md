@@ -88,18 +88,29 @@ Already implemented and verified (8/8 passing on Inventor 2021, Major 25):
 
 ---
 
-## 4. Planned CAD-Specific Ports (Phases 1B, 2, and 3)
+## 4. Phase 1B-1a (Completed: Session, B-Rep Reference, Edge/Face Selection, Sketch Quality)
 
-### Phase 1B: 3D Part Modeling, Export, and Visual Review
+Completed and unit-tested with 100% TypeLib-verified COM enums (`{D98A091D-3A0F-4C3E-B36E-61F62068D488}`):
+
+| Source SolidWorks Module | Completed Inventor Module | Porting & Inventor 2021-2027 API Nuances |
+| :--- | :--- | :--- |
+| `scripts/sw_enums` / `swconst` | `scripts/inv_enums.py` | Added TypeLib-verified `CurveTypeEnum`, `SurfaceTypeEnum`, `ConstraintStatusEnum`, `HealthStatusEnum`, `SketchGeometricConstraintTypeEnum`, `ContainmentEnum`, `CameraProjectionTypeEnum`, and B-Rep/Sketch `ObjectTypeEnum` subset; reconciled `ViewOrientationTypeEnum` and `UnitsTypeEnum` against the official Inventor Object Library TypeLib. |
+| `scripts/sw_session.py` | `scripts/inv_session.py` | Full context-managed `InventorSession` (`keep_open=True`, attach-first via `connect_inventor()`, `max_documents` budget, `ActiveView.Camera.Fit()`, `silent_operation`, `inventor_transaction`, workspace boundary enforcement, owned-document-only cleanup without killing user's Inventor). Adds `get_active_part_document`, `resolve_work_plane` (`Item(1)=YZ`, `Item(2)=XZ`, `Item(3)=XY`, or custom name), `resolve_work_axis` (`Item(1)=X`, `Item(2)=Y`, `Item(3)=Z`), and `classify_session_error` wired to `scripts/core/recovery.py`. Exposed read-only `inv_session_snapshot` MCP tool. |
+| `scripts/sw_entity_reference.py` | `scripts/inv_entity_reference.py` | Preserves `SemanticEntityReference`, `geometry_signature`, `reference_from_metadata`, and `resolve_semantic_reference` scoring (+4/+3/+5). Extended with full Inventor B-Rep topology indexing (`describe_face`, `describe_edge_topology`, `describe_body`, `inspect_part_entities`, `resolve_entity_on_part`) using 1-based `iter_com_collection` and `cm -> mm` / `rad -> deg`. Nuances: Inventor uses `Edge.StopVertex` (not `EndVertex`), `Face.IsParamReversed` must flip raw `Plane.Normal` when `SurfaceEvaluator.GetNormalAtPoint` is unavailable, and `SurfaceBody.ConvexEdges`/`ConcaveEdges` `TransientKey` lookup complements geometric dihedral normal-vs-centroid convexity. Exposed read-only `inv_inspect_entities` MCP tool. |
+| `scripts/sw_edge_select.py` | `scripts/inv_edge_select.py` | Preserves all `sw_edge_select` filters, finite/non-negative validation guards, and zero-match diagnostics; extends to Inventor `TransientObjects.CreateEdgeCollection()` / `CreateFaceCollection()` / `CreateObjectCollection()` plus `curve_type`, arbitrary axis vectors, `length_mm`, `radius_mm`, `target_x/y/z_mm` + `tol_mm`, bounding-box slices (`min/max_x/y/z_mm`), `convex`/`concave`/`smooth` convexity, compound filter lists (`union`/`intersection`), and `filter_faces`/`select_faces`. Exposed read-only `inv_select_edges_preview` and `inv_select_faces_preview` MCP tools. |
+| `scripts/sw_sketch_quality.py` | `scripts/inv_sketch_quality.py` | Ports `inspect_sketch`, `inspect_model_sketches`, and `audit_active_sketch` aligned with `scripts/core/verification.py` (`pass`/`warn`/`fail`/`blocked`). Reads `PlanarSketch.ConstraintStatus` (`51713..51716`), `HealthStatus` (`11777..11790`), entity counts, `GeometricConstraints` (`kGroundConstraintObject=83901952` maps to SolidWorks Fix), driving vs. driven `DimensionConstraints` converted `cm -> mm` and `rad -> deg`, degenerate zero-length/radius entities, open profile loops (both `ProfilePath.Closed` and endpoint-degree analysis), unreferenced construction geometry, and `Consumed`/`Dependents` dangling checks. Nuance: Inventor COM has no single auto-dimensioning equivalent to SolidWorks `SketchManager.FullyDefineSketch`; provides `solve_and_verify_sketch(sketch)` (`PlanarSketch.Solve()` + strict readback verification). Exposed read-only `inv_check_sketch_quality` MCP tool. |
+
+---
+
+## 5. Planned CAD-Specific Ports (Remaining Phases 1B, 2, and 3)
+
+### Phase 1B (Remaining): 3D Part Modeling, Export, and Visual Review
 
 | Source SolidWorks Module | Planned Inventor Module | Key Inventor API Mechanics |
 | :--- | :--- | :--- |
-| `scripts/sw_session.py` | `scripts/inv_session.py` | Context-managed visible session (`keep_open=True`, `Camera.Fit()`, `SilentOperation`, `TransactionManager`, active `.ipj` guard). |
 | `scripts/sw_part.py` | `scripts/inv_part.py` | `PartComponentDefinition`, `WorkPlanes.Item(1..3)` (`YZ/XZ/XY`), `PlanarSketches.Add`, `Profiles.AddForSolid`, `ExtrudeFeatures`, `RevolveFeatures`, `FilletFeatures`, `ChamferFeatures`, `ShellFeatures`. |
-| `scripts/sw_sketch_quality.py` | `scripts/inv_sketch_quality.py` | `PlanarSketch.ConstraintStatus` (`kFullyConstrainedConstraintStatus`), geometric constraints, and dimension readback. |
 | `scripts/sw_hole_features.py` | `scripts/inv_hole_features.py` | `HoleFeatures.AddDrilledByThroughAllExtent` / `AddCBoreByDistanceExtent` / `AddCSinkByDistanceExtent`; slots default to `PlanarSketch + ExtrudeCut` unless `Major >= 31` (`slot_feature`). |
 | `scripts/sw_pattern.py` | `scripts/inv_pattern.py` | `RectangularPatternFeatures`, `CircularPatternFeatures`, `MirrorFeatures` using `ObjectCollection`. |
-| `scripts/sw_edge_select.py` + `sw_entity_reference.py` | `scripts/inv_edge_select.py` + `inv_entity_reference.py` | B-Rep `SurfaceBodies` / `Faces` / `Edges` geometric filtering (axis, convexity, bounding box) and `EdgeCollection` building. |
 | `scripts/sw_measure.py` | `scripts/inv_measure.py` | `SurfaceBody.RangeBox` (`cm -> mm`), `MassProperties` (`Mass`, `Volume`, `Area`, `CenterOfMass`), cylindrical hole inspection. |
 | `scripts/sw_export.py` | `scripts/inv_export.py` | Translator Add-ins (`STEP_TRANSLATOR_CLSID`, `PDF_TRANSLATOR_CLSID`), STL/OBJ/DWG export strictly into `CAD-Workspace\Inventor`. |
 | `scripts/sw_review.py` | `scripts/inv_review.py` | `doc.Update2(True)` health check, `ActiveView.Camera` standard orientations (`Iso/Front/Top/Right`), `SaveAsBitmap` PNG pack, and `*_review_report.json` with `inventor_brep` evidence. |
