@@ -87,6 +87,35 @@ from inv_pattern import (  # noqa: E402
 )
 from inv_session import InventorSession, classify_session_error, get_active_part_document  # noqa: E402
 from inv_sketch_quality import audit_active_sketch  # noqa: E402
+from inv_measure import (  # noqa: E402
+    collect_bounding_box,
+    collect_mass_properties,
+    inspect_cylindrical_features,
+    inspect_interference,
+    measure_angle,
+    measure_distance,
+    measure_part,
+)
+from inv_document_data import (  # noqa: E402
+    activate_configuration,
+    create_configuration,
+    delete_parameter,
+    delete_property,
+    inspect_configurations,
+    list_parameters,
+    read_all_properties,
+    read_property,
+    set_parameter,
+    set_properties,
+    set_tcvn_metadata,
+)
+from inv_appearance import (  # noqa: E402
+    get_appearance,
+    get_material,
+    list_asset_libraries,
+    set_appearance,
+    set_material,
+)
 
 
 def _resolve_workspace_output(candidate: str | Path) -> Path:
@@ -1129,6 +1158,514 @@ def inv_delete_feature(
         )
     except Exception as exc:
         return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+# ---------------------------------------------------------------------------
+# Phase 1B-2a Metrology, Document Properties/Parameters & Material/Appearance Tools
+# ---------------------------------------------------------------------------
+
+
+def _require_active_document(app: Any) -> Any:
+    doc = getattr(app, "ActiveDocument", None)
+    if doc is None:
+        raise RuntimeError("No active Autodesk Inventor document is open.")
+    return doc
+
+
+def inv_measure_part(
+    density_kg_m3: float | None = None,
+    accuracy: str = "high",
+    include_holes: bool = True,
+    body_index: int | None = None,
+) -> dict[str, Any]:
+    """Run full B-Rep metrology (Bounding Box, body counts, mass properties, and holes) in MMGS."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = _require_active_document(app)
+        return measure_part(
+            doc,
+            density_kg_m3=density_kg_m3,
+            accuracy=accuracy,
+            include_holes=include_holes,
+            body_index=body_index,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "blocked", **classify_session_error(exc)}
+
+
+def inv_bounding_box(
+    body_index: int | None = None,
+    include_bodies: bool = True,
+    include_surface_bodies: bool = False,
+) -> dict[str, Any]:
+    """Read overall and per-body Bounding Box (mm) and body counts of the active document."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = _require_active_document(app)
+        result = collect_bounding_box(
+            doc,
+            body_index=body_index,
+            include_bodies=include_bodies,
+            include_surface_bodies=include_surface_bodies,
+        )
+        ok = not bool(result.get("errors"))
+        return {"ok": ok, "status": "pass" if ok else "warn", **result}
+    except Exception as exc:
+        return {"ok": False, "status": "blocked", **classify_session_error(exc)}
+
+
+def inv_mass_properties(
+    density_kg_m3: float | None = None,
+    accuracy: str = "high",
+    include_cosmetic_welds: bool = False,
+) -> dict[str, Any]:
+    """Read mass (kg/g), volume (cm3/mm3), area (mm2), center of mass (mm), and inertia (kg*mm2)."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = _require_active_document(app)
+        result = collect_mass_properties(
+            doc,
+            density_kg_m3=density_kg_m3,
+            accuracy=accuracy,
+            include_cosmetic_welds=include_cosmetic_welds,
+        )
+        ok = not bool(result.get("errors"))
+        return {"ok": ok, "status": "pass" if ok else "warn", **result}
+    except Exception as exc:
+        return {"ok": False, "status": "blocked", **classify_session_error(exc)}
+
+
+def inv_inspect_holes(
+    body_index: int | None = None,
+    expected_holes: list[dict[str, Any]] | None = None,
+    position_tolerance_mm: float = 0.1,
+    diameter_tolerance_mm: float = 0.05,
+) -> dict[str, Any]:
+    """Inspect cylindrical B-Rep faces classifying internal holes vs bosses and validating expected positions."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        part_doc, _comp_def = get_active_part_document(app)
+        return inspect_cylindrical_features(
+            part_doc,
+            body_index=body_index,
+            expected_holes=expected_holes,
+            position_tolerance_mm=position_tolerance_mm,
+            diameter_tolerance_mm=diameter_tolerance_mm,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "blocked", **classify_session_error(exc)}
+
+
+def inv_measure_distance(
+    mode: str = "distance",
+    point_a_mm: list[float] | None = None,
+    point_b_mm: list[float] | None = None,
+    vector_a: list[float] | None = None,
+    vector_b: list[float] | None = None,
+    face_spec_a: dict[str, Any] | None = None,
+    face_spec_b: dict[str, Any] | None = None,
+    edge_spec_a: dict[str, Any] | None = None,
+    edge_spec_b: dict[str, Any] | None = None,
+    plane_a: str | None = None,
+    plane_b: str | None = None,
+    inferred_one: str = "none",
+    inferred_two: str = "none",
+) -> dict[str, Any]:
+    """Measure point-to-point/entity distance (mm) or vector/entity angle (deg)."""
+    try:
+        mkey = str(mode or "distance").strip().lower()
+        needs_com = any(
+            x is not None
+            for x in (face_spec_a, face_spec_b, edge_spec_a, edge_spec_b, plane_a, plane_b)
+        )
+        app = None
+        doc = None
+        if needs_com:
+            app = connect_inventor(allow_launch=False)
+            doc = _require_active_document(app)
+
+        if mkey == "angle":
+            return measure_angle(
+                app=app,
+                doc=doc,
+                vector_a=vector_a,
+                vector_b=vector_b,
+                face_spec_a=face_spec_a,
+                face_spec_b=face_spec_b,
+                edge_spec_a=edge_spec_a,
+                edge_spec_b=edge_spec_b,
+                plane_a=plane_a,
+                plane_b=plane_b,
+            )
+        if mkey == "distance":
+            return measure_distance(
+                app=app,
+                doc=doc,
+                point_a_mm=point_a_mm,
+                point_b_mm=point_b_mm,
+                face_spec_a=face_spec_a,
+                face_spec_b=face_spec_b,
+                edge_spec_a=edge_spec_a,
+                edge_spec_b=edge_spec_b,
+                plane_a=plane_a,
+                plane_b=plane_b,
+                inferred_one=inferred_one,
+                inferred_two=inferred_two,
+            )
+        return {
+            "ok": False,
+            "error": f"Unsupported mode '{mode}'. Expected 'distance' or 'angle'.",
+        }
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_interference_check(
+    occurrence_names: list[str] | None = None,
+    include_volume: bool = True,
+) -> dict[str, Any]:
+    """Run assembly interference analysis on the active AssemblyDocument (.iam)."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = _require_active_document(app)
+        result = inspect_interference(
+            doc,
+            app=app,
+            occurrence_names=occurrence_names,
+            include_volume=include_volume,
+        )
+        ok = result.get("status") in {"pass", "warn"}
+        return {"ok": ok, **result}
+    except Exception as exc:
+        return {"ok": False, "status": "blocked", **classify_session_error(exc)}
+
+
+def inv_get_properties(
+    name: str | None = None,
+    property_set: str | None = None,
+    property_sets: list[str] | None = None,
+    include_empty: bool = False,
+) -> dict[str, Any]:
+    """Read a single iProperty or all standard/custom iProperties plus TCVN title-block summary."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = _require_active_document(app)
+        if name is not None and str(name).strip():
+            prop = read_property(doc, name, property_set=property_set)
+            return {"ok": True, **prop}
+        return read_all_properties(doc, property_sets=property_sets, include_empty=include_empty)
+    except Exception as exc:
+        return {"ok": False, **classify_session_error(exc)}
+
+
+def inv_set_properties(
+    properties: dict[str, Any] | None = None,
+    property_set: str | None = None,
+    property_type: str = "auto",
+    part_number: str | None = None,
+    drawing_no: str | None = None,
+    title: str | None = None,
+    description: str | None = None,
+    designer: str | None = None,
+    author: str | None = None,
+    material: str | None = None,
+    general_tolerance: str | None = None,
+    surface_roughness: str | None = None,
+    standard: str | None = None,
+    revision_number: str | None = None,
+    project: str | None = None,
+    company: str | None = None,
+    checked_by: str | None = None,
+    approved_by: str | None = None,
+    save: bool = False,
+) -> dict[str, Any]:
+    """Write standard, custom, or Vietnam TCVN title-block iProperties with readback verification."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = _require_active_document(app)
+        has_tcvn_fields = any(
+            v is not None
+            for v in (
+                part_number,
+                drawing_no,
+                title,
+                description,
+                designer,
+                author,
+                material,
+                general_tolerance,
+                surface_roughness,
+                standard,
+                revision_number,
+                project,
+                company,
+                checked_by,
+                approved_by,
+            )
+        )
+        if has_tcvn_fields and property_set is None:
+            return set_tcvn_metadata(
+                doc,
+                app=app,
+                part_number=part_number,
+                drawing_no=drawing_no,
+                title=title,
+                description=description,
+                designer=designer,
+                author=author,
+                material=material,
+                general_tolerance=general_tolerance,
+                surface_roughness=surface_roughness,
+                standard=standard,
+                revision_number=revision_number,
+                project=project,
+                company=company,
+                checked_by=checked_by,
+                approved_by=approved_by,
+                extra_custom=properties,
+                save=save,
+            )
+        if not properties:
+            raise ValueError("Provide a non-empty 'properties' mapping or TCVN metadata fields.")
+        return set_properties(
+            doc,
+            properties,
+            app=app,
+            property_set=property_set,
+            property_type=property_type,
+            save=save,
+        )
+    except Exception as exc:
+        return {"ok": False, "success": False, **classify_session_error(exc)}
+
+
+def inv_delete_property(
+    name: str,
+    property_set: str = "Inventor User Defined Properties",
+) -> dict[str, Any]:
+    """Delete a custom iProperty from Inventor User Defined Properties inside a transaction."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = _require_active_document(app)
+        return delete_property(doc, name, app=app, property_set=property_set)
+    except Exception as exc:
+        return {"ok": False, "success": False, **classify_session_error(exc)}
+
+
+def inv_list_parameters(
+    parameter_type: str = "all",
+    include_tolerance: bool = True,
+) -> dict[str, Any]:
+    """List UserParameters, ModelParameters, and ReferenceParameters in MMGS with tolerance metadata."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = _require_active_document(app)
+        return list_parameters(
+            doc,
+            parameter_type=parameter_type,
+            include_tolerance=include_tolerance,
+        )
+    except Exception as exc:
+        return {"ok": False, **classify_session_error(exc)}
+
+
+def inv_set_parameter(
+    name: str,
+    value: Any = None,
+    expression: str | None = None,
+    units: str = "mm",
+    create_if_missing: bool = True,
+    comment: str | None = None,
+    is_key: bool | None = None,
+    exposed_as_property: bool | None = None,
+    update: bool = True,
+    save: bool = False,
+) -> dict[str, Any]:
+    """Create or update a UserParameter/ModelParameter, run Update2(True), and verify readback."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = _require_active_document(app)
+        return set_parameter(
+            doc,
+            name,
+            value=value,
+            expression=expression,
+            units=units,
+            app=app,
+            create_if_missing=create_if_missing,
+            comment=comment,
+            is_key=is_key,
+            exposed_as_property=exposed_as_property,
+            update=update,
+            save=save,
+        )
+    except Exception as exc:
+        return {"ok": False, "success": False, **classify_session_error(exc)}
+
+
+def inv_delete_parameter(
+    name: str,
+    update: bool = True,
+) -> dict[str, Any]:
+    """Delete a UserParameter from the active document (safely refuses ModelParameters)."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = _require_active_document(app)
+        return delete_parameter(doc, name, app=app, update=update)
+    except Exception as exc:
+        return {"ok": False, "success": False, **classify_session_error(exc)}
+
+
+def inv_list_configurations() -> dict[str, Any]:
+    """Inspect ModelStates (Major >= 26) or RepresentationsManager views (Major 25 safe fallback)."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = _require_active_document(app)
+        return inspect_configurations(doc, app=app)
+    except Exception as exc:
+        return {"ok": False, "status": "blocked", **classify_session_error(exc)}
+
+
+def inv_manage_configuration(
+    action: str = "create",
+    configuration_name: str = "",
+    scope: str = "auto",
+    if_exists: str = "reuse",
+    activate: bool = True,
+    rebuild: bool = True,
+    save: bool = False,
+) -> dict[str, Any]:
+    """Create or activate a ModelState (Major >= 26) or DesignView/LevelOfDetail (Major 25)."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = _require_active_document(app)
+        act = str(action or "create").strip().lower()
+        if act == "create":
+            return create_configuration(
+                doc,
+                configuration_name,
+                app=app,
+                scope=scope,
+                if_exists=if_exists,
+                activate=activate,
+                rebuild=rebuild,
+                save=save,
+            )
+        if act == "activate":
+            return activate_configuration(
+                doc,
+                configuration_name,
+                app=app,
+                scope=scope,
+                rebuild=rebuild,
+                save=save,
+            )
+        return {
+            "ok": False,
+            "success": False,
+            "error": f"Unsupported action '{action}'. Expected 'create' or 'activate'.",
+        }
+    except Exception as exc:
+        return {"ok": False, "success": False, **classify_session_error(exc)}
+
+
+def inv_set_material(
+    material_name: str,
+    library_name: str | None = None,
+    strict: bool = False,
+) -> dict[str, Any]:
+    """Assign an Inventor material to the active PartDocument with density readback and graceful fallback."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        part_doc, _comp_def = get_active_part_document(app)
+        return set_material(
+            app,
+            part_doc,
+            material_name,
+            library_name=library_name,
+            strict=strict,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_set_appearance(
+    color: str | list[float] | None = None,
+    appearance_name: str | None = None,
+    target: str = "part",
+    body_index: int | None = None,
+    face_spec: dict[str, Any] | None = None,
+    feature_name: str | None = None,
+    component_keyword: str | None = None,
+    transparency: float = 0.0,
+    glossiness: float | None = None,
+    reflectivity: float | None = None,
+    library_name: str | None = None,
+    display_name: str | None = None,
+    strict: bool = False,
+) -> dict[str, Any]:
+    """Assign a preset library appearance or custom RGB color to part, body, faces, feature, or component."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = _require_active_document(app)
+        return set_appearance(
+            app,
+            doc,
+            color=color,
+            appearance_name=appearance_name,
+            target=target,
+            body_index=body_index,
+            face_spec=face_spec,
+            feature_name=feature_name,
+            component_keyword=component_keyword,
+            transparency=transparency,
+            glossiness=glossiness,
+            reflectivity=reflectivity,
+            library_name=library_name,
+            display_name=display_name,
+            strict=strict,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_get_appearance(
+    target: str = "part",
+    body_index: int | None = None,
+    face_spec: dict[str, Any] | None = None,
+    feature_name: str | None = None,
+    component_keyword: str | None = None,
+    include_material: bool = True,
+    list_libraries: bool = False,
+    filter_keyword: str | None = None,
+    limit_per_library: int = 100,
+) -> dict[str, Any]:
+    """Read active appearance RGB/material info or list available Inventor AssetLibraries."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = getattr(app, "ActiveDocument", None)
+        if list_libraries:
+            return list_asset_libraries(
+                app,
+                doc=doc,
+                filter_keyword=filter_keyword,
+                limit_per_library=limit_per_library,
+            )
+        if doc is None:
+            raise RuntimeError("No active Autodesk Inventor document is open.")
+        result = get_appearance(
+            doc,
+            target=target,
+            body_index=body_index,
+            face_spec=face_spec,
+            feature_name=feature_name,
+            component_keyword=component_keyword,
+        )
+        if include_material and target in {"part", "document"}:
+            result["material_info"] = get_material(doc)
+        return result
+    except Exception as exc:
+        return {"ok": False, **classify_session_error(exc)}
 
 
 # ---------------------------------------------------------------------------
@@ -2221,6 +2758,521 @@ def build_registry() -> ToolRegistry:
             min_major=25,
             effect="destructive",
             handler=inv_delete_feature,
+        )
+    )
+
+    # Phase 1B-2a Metrology, Document Properties/Parameters & Material/Appearance Tools
+    reg.register(
+        ToolEntry(
+            name="inv_measure_part",
+            category="metrology",
+            summary="Full part B-Rep metrology: Bounding Box, solid/surface body counts, mass properties, and holes in MMGS.",
+            description=(
+                "Combines RangeBox bounding box (cm -> mm), MassProperties (kg/g, cm3/mm3, mm2, kg*mm2), "
+                "solid/surface body counts, and cylindrical hole/boss B-Rep analysis in one verified readout."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "density_kg_m3": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "accuracy": {
+                        "type": "string",
+                        "enum": ["low", "medium", "high", "very_high"],
+                        "default": "high",
+                    },
+                    "include_holes": {"type": "boolean", "default": True},
+                    "body_index": {"type": ["integer", "null"], "minimum": 1},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("measure", "metrology", "bbox", "mass", "volume", "holes", "verify", "part"),
+            min_major=25,
+            effect="read",
+            handler=inv_measure_part,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_bounding_box",
+            category="metrology",
+            summary="Read overall and per-body Bounding Box (mm) and solid/surface body counts.",
+            description=(
+                "Reads SurfaceBody.RangeBox (and ComponentDefinition.RangeBox for assemblies), "
+                "normalizing cm to mm and returning min/max/size_x/y/z/diagonal_mm."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "body_index": {"type": ["integer", "null"], "minimum": 1},
+                    "include_bodies": {"type": "boolean", "default": True},
+                    "include_surface_bodies": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("bounding_box", "bbox", "envelope", "size", "rangebox", "bodies", "mm"),
+            min_major=25,
+            effect="read",
+            handler=inv_bounding_box,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_mass_properties",
+            category="metrology",
+            summary="Read mass (kg/g), volume (cm3/mm3), area (mm2), center of mass (mm), and moments of inertia.",
+            description=(
+                "Reads ComponentDefinition.MassProperties (converting cm^2 -> mm^2, cm^3 -> mm^3, "
+                "kg*cm^2 -> kg*mm^2), checks ActiveMaterial density, and supports non-destructive "
+                "density_kg_m3 estimation override."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "density_kg_m3": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "accuracy": {
+                        "type": "string",
+                        "enum": ["low", "medium", "high", "very_high"],
+                        "default": "high",
+                    },
+                    "include_cosmetic_welds": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("mass", "weight", "volume", "area", "inertia", "center_of_mass", "density", "metrology"),
+            min_major=25,
+            effect="read",
+            handler=inv_mass_properties,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_inspect_holes",
+            category="metrology",
+            summary="Inspect cylindrical B-Rep faces, classify internal holes vs bosses, and validate expected hole positions.",
+            description=(
+                "Analyzes cylindrical SurfaceBody faces via inv_entity_reference to extract diameter_mm, "
+                "radius_mm, axis, center_mm, depth_mm, and internal_hole vs external_boss classification, "
+                "with optional expected_holes tolerance checks."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "body_index": {"type": ["integer", "null"], "minimum": 1},
+                    "expected_holes": {
+                        "type": ["array", "null"],
+                        "description": "Optional list of {id, diameter_mm, position_mm: [x,y,z]} expectations.",
+                    },
+                    "position_tolerance_mm": {"type": "number", "exclusiveMinimum": 0, "default": 0.1},
+                    "diameter_tolerance_mm": {"type": "number", "exclusiveMinimum": 0, "default": 0.05},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("holes", "cylinder", "boss", "diameter", "position", "inspect", "metrology", "brep"),
+            min_major=25,
+            effect="read",
+            handler=inv_inspect_holes,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_measure_distance",
+            category="metrology",
+            summary="Measure point-to-point/entity minimum distance (mm) or vector/entity angle (deg).",
+            description=(
+                "Uses Inventor MeasureTools.GetMinimumDistance (cm -> mm) and GetAngle (rad -> deg) "
+                "with B-Rep face/edge/plane resolution or pure analytical point/vector calculations."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "mode": {"type": "string", "enum": ["distance", "angle"], "default": "distance"},
+                    "point_a_mm": {"type": ["array", "null"], "items": {"type": "number"}},
+                    "point_b_mm": {"type": ["array", "null"], "items": {"type": "number"}},
+                    "vector_a": {"type": ["array", "null"], "items": {"type": "number"}},
+                    "vector_b": {"type": ["array", "null"], "items": {"type": "number"}},
+                    "face_spec_a": {"type": ["object", "null"]},
+                    "face_spec_b": {"type": ["object", "null"]},
+                    "edge_spec_a": {"type": ["object", "null"]},
+                    "edge_spec_b": {"type": ["object", "null"]},
+                    "plane_a": {"type": ["string", "null"]},
+                    "plane_b": {"type": ["string", "null"]},
+                    "inferred_one": {"type": "string", "enum": ["none", "line", "point"], "default": "none"},
+                    "inferred_two": {"type": "string", "enum": ["none", "line", "point"], "default": "none"},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("distance", "angle", "measure", "measuretools", "clearance", "gap", "metrology"),
+            min_major=25,
+            effect="read",
+            handler=inv_measure_distance,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_interference_check",
+            category="metrology",
+            summary="Run interference analysis on the active AssemblyDocument (.iam) reporting mm^3 volumes.",
+            description=(
+                "Executes AssemblyComponentDefinition.AnalyzeInterference over active (unsuppressed) "
+                "occurrences, converting interference volumes cm^3 -> mm^3 and centroids cm -> mm. "
+                "Always sets manual_review_required=True."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "occurrence_names": {"type": ["array", "null"], "items": {"type": "string"}},
+                    "include_volume": {"type": "boolean", "default": True},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("interference", "clash", "collision", "assembly", "volume", "metrology"),
+            min_major=25,
+            effect="read",
+            handler=inv_interference_check,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_get_properties",
+            category="document_data",
+            summary="Read Inventor iProperties across standard sets and User Defined Properties with TCVN summary.",
+            description=(
+                "Reads a single named iProperty or enumerates Inventor Summary Information, Document "
+                "Summary Information, Design Tracking Properties, and Inventor User Defined Properties."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "name": {"type": ["string", "null"]},
+                    "property_set": {"type": ["string", "null"]},
+                    "property_sets": {"type": ["array", "null"], "items": {"type": "string"}},
+                    "include_empty": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("iproperties", "properties", "metadata", "title_block", "tcvn", "part_number"),
+            min_major=25,
+            effect="read",
+            handler=inv_get_properties,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_set_properties",
+            category="document_data",
+            summary="Write standard, custom, or Vietnam TCVN title-block iProperties with readback verification.",
+            description=(
+                "Updates standard iProperties (Design Tracking / Summary / Document Summary) and creates "
+                "or updates Inventor User Defined Properties (including TCVN GeneralTolerance, "
+                "SurfaceRoughness, DrawingNo) inside a transaction with readback verification."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "properties": {"type": ["object", "null"]},
+                    "property_set": {"type": ["string", "null"]},
+                    "property_type": {
+                        "type": "string",
+                        "enum": ["auto", "text", "number", "double", "yes_no", "date"],
+                        "default": "auto",
+                    },
+                    "part_number": {"type": ["string", "null"]},
+                    "drawing_no": {"type": ["string", "null"]},
+                    "title": {"type": ["string", "null"]},
+                    "description": {"type": ["string", "null"]},
+                    "designer": {"type": ["string", "null"]},
+                    "author": {"type": ["string", "null"]},
+                    "material": {"type": ["string", "null"]},
+                    "general_tolerance": {"type": ["string", "null"]},
+                    "surface_roughness": {"type": ["string", "null"]},
+                    "standard": {"type": ["string", "null"]},
+                    "revision_number": {"type": ["string", "null"]},
+                    "project": {"type": ["string", "null"]},
+                    "company": {"type": ["string", "null"]},
+                    "checked_by": {"type": ["string", "null"]},
+                    "approved_by": {"type": ["string", "null"]},
+                    "save": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("iproperties", "set", "properties", "metadata", "tcvn", "title_block", "custom"),
+            min_major=25,
+            effect="write",
+            handler=inv_set_properties,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_delete_property",
+            category="document_data",
+            summary="Delete a custom iProperty from Inventor User Defined Properties inside a transaction.",
+            description=(
+                "Deletes a named property from Inventor User Defined Properties and verifies removal via readback."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                    "name": {"type": "string", "minLength": 1},
+                    "property_set": {"type": "string", "default": "Inventor User Defined Properties"},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("iproperties", "delete", "remove", "custom", "property"),
+            min_major=25,
+            effect="destructive",
+            handler=inv_delete_property,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_list_parameters",
+            category="document_data",
+            summary="List UserParameters, ModelParameters, and ReferenceParameters in MMGS with tolerances.",
+            description=(
+                "Enumerates ComponentDefinition.Parameters (1-based) returning name, type, expression, "
+                "MMGS evaluated value (mm/deg/ul), comment, key/export flags, health status, and tolerance."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "parameter_type": {
+                        "type": "string",
+                        "enum": ["all", "user", "model", "reference"],
+                        "default": "all",
+                    },
+                    "include_tolerance": {"type": "boolean", "default": True},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("parameters", "equations", "dimensions", "user_parameters", "model_parameters", "tolerance"),
+            min_major=25,
+            effect="read",
+            handler=inv_list_parameters,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_set_parameter",
+            category="document_data",
+            summary="Create or update a UserParameter/ModelParameter, run Update2(True), and verify readback.",
+            description=(
+                "Updates an existing parameter or creates a new UserParameter via AddByExpression/AddByValue "
+                "(converting mm -> cm and deg -> rad), runs doc.Update2(True), and verifies post-update health."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                    "name": {"type": "string", "minLength": 1},
+                    "value": {"description": "Numeric value in specified units (e.g. mm/deg/ul), string, or bool."},
+                    "expression": {"type": ["string", "null"]},
+                    "units": {"type": "string", "default": "mm"},
+                    "create_if_missing": {"type": "boolean", "default": True},
+                    "comment": {"type": ["string", "null"]},
+                    "is_key": {"type": ["boolean", "null"]},
+                    "exposed_as_property": {"type": ["boolean", "null"]},
+                    "update": {"type": "boolean", "default": True},
+                    "save": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("parameter", "equation", "dimension", "user_parameter", "update", "parametric"),
+            min_major=25,
+            effect="write",
+            handler=inv_set_parameter,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_delete_parameter",
+            category="document_data",
+            summary="Delete a UserParameter from the active document inside a transaction.",
+            description=(
+                "Deletes a named UserParameter (safely refusing ModelParameters), updates the document, "
+                "and verifies deletion via readback."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                    "name": {"type": "string", "minLength": 1},
+                    "update": {"type": "boolean", "default": True},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("parameter", "delete", "remove", "user_parameter"),
+            min_major=25,
+            effect="destructive",
+            handler=inv_delete_parameter,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_list_configurations",
+            category="document_data",
+            summary="List ModelStates (Major >= 26) or RepresentationsManager views (Major 25 safe fallback).",
+            description=(
+                "Version-gated variant inspection: lists ModelStates on Inventor 2022+ (Major >= 26) "
+                "and safely falls back to RepresentationsManager (Design View / Level of Detail) with a "
+                "structured capability_gap notice on Inventor 2021 (Major 25)."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {},
+                "additionalProperties": False,
+            },
+            keywords=("configurations", "model_states", "representations", "design_view", "lod", "variants"),
+            min_major=25,
+            effect="read",
+            handler=inv_list_configurations,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_manage_configuration",
+            category="document_data",
+            summary="Create or activate a ModelState (Major >= 26) or DesignView/LevelOfDetail (Major 25).",
+            description=(
+                "Creates or activates document variants with version gating; returns a structured "
+                "capability_gap diagnostic if ModelStates is explicitly requested on Inventor 2021 (Major 25)."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["configuration_name"],
+                "properties": {
+                    "action": {"type": "string", "enum": ["create", "activate"], "default": "create"},
+                    "configuration_name": {"type": "string", "minLength": 1},
+                    "scope": {
+                        "type": "string",
+                        "enum": ["auto", "model_state", "design_view", "level_of_detail"],
+                        "default": "auto",
+                    },
+                    "if_exists": {"type": "string", "enum": ["reuse", "error"], "default": "reuse"},
+                    "activate": {"type": "boolean", "default": True},
+                    "rebuild": {"type": "boolean", "default": True},
+                    "save": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("configuration", "model_state", "design_view", "level_of_detail", "create", "activate"),
+            min_major=25,
+            effect="write",
+            handler=inv_manage_configuration,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_set_material",
+            category="appearance",
+            summary="Assign an engineering material to the active PartDocument with density readback.",
+            description=(
+                "Searches document MaterialAssets and Inventor AssetLibraries (exact, case-insensitive, "
+                "substring), copies library asset into document if needed, assigns ActiveMaterial, and "
+                "reads back density. Returns graceful warning + suggestions when absent (unless strict=True)."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["material_name"],
+                "properties": {
+                    "material_name": {"type": "string", "minLength": 1},
+                    "library_name": {"type": ["string", "null"]},
+                    "strict": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("material", "steel", "aluminum", "density", "asset_library", "mass"),
+            min_major=25,
+            effect="write",
+            handler=inv_set_material,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_set_appearance",
+            category="appearance",
+            summary="Assign a preset appearance or custom RGB color to part, body, faces, feature, or component.",
+            description=(
+                "Applies a library AppearanceAsset OR creates/updates a custom RGB (0..255 / #RRGGBB / "
+                "preset) ColorAssetValue with optional transparency/glossiness and verifies RGB readback."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "color": {"description": "Preset color name, #RRGGBB hex, [R,G,B] 0..255, or [r,g,b] 0..1."},
+                    "appearance_name": {"type": ["string", "null"]},
+                    "target": {
+                        "type": "string",
+                        "enum": ["part", "document", "body", "face", "faces", "feature", "component", "occurrence"],
+                        "default": "part",
+                    },
+                    "body_index": {"type": ["integer", "null"], "minimum": 1},
+                    "face_spec": {"type": ["object", "null"]},
+                    "feature_name": {"type": ["string", "null"]},
+                    "component_keyword": {"type": ["string", "null"]},
+                    "transparency": {"type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0},
+                    "glossiness": {"type": ["number", "null"], "minimum": 0.0, "maximum": 1.0},
+                    "reflectivity": {"type": ["number", "null"], "minimum": 0.0, "maximum": 1.0},
+                    "library_name": {"type": ["string", "null"]},
+                    "display_name": {"type": ["string", "null"]},
+                    "strict": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("appearance", "color", "rgb", "finish", "paint", "transparency", "face", "body"),
+            min_major=25,
+            effect="write",
+            handler=inv_set_appearance,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_get_appearance",
+            category="appearance",
+            summary="Inspect active material/appearance RGB or list available Inventor AssetLibraries.",
+            description=(
+                "Reads appearance name, source type, RGB (0..255 and 0..1), hex, opacity, glossiness, "
+                "and active material density, or enumerates app.AssetLibraries when list_libraries=True."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "target": {
+                        "type": "string",
+                        "enum": ["part", "document", "body", "face", "faces", "feature", "component", "occurrence"],
+                        "default": "part",
+                    },
+                    "body_index": {"type": ["integer", "null"], "minimum": 1},
+                    "face_spec": {"type": ["object", "null"]},
+                    "feature_name": {"type": ["string", "null"]},
+                    "component_keyword": {"type": ["string", "null"]},
+                    "include_material": {"type": "boolean", "default": True},
+                    "list_libraries": {"type": "boolean", "default": False},
+                    "filter_keyword": {"type": ["string", "null"]},
+                    "limit_per_library": {"type": "integer", "minimum": 1, "default": 100},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("appearance", "material", "rgb", "color", "libraries", "asset_library", "inspect"),
+            min_major=25,
+            effect="read",
+            handler=inv_get_appearance,
         )
     )
 

@@ -115,16 +115,27 @@ Completed and unit-tested with 100% TypeLib-verified COM signatures and enums (`
 
 ---
 
-## 6. Planned CAD-Specific Ports (Remaining Phases 1B, 2, and 3)
+## 6. Phase 1B-2a (Completed: Metrology, iProperties/Parameters, and Material/Appearance)
 
-### Phase 1B (Remaining): Measurement, Export, Visual Review, Appearance, and Spec Builder
+Completed and unit-tested with 100% TypeLib-verified COM signatures and enums (`{D98A091D-3A0F-4C3E-B36E-61F62068D488}`; `inv_document_data.py` pulled forward from Phase 3 for TCVN title-block and parametric workflow readiness):
+
+| Source SolidWorks Module | Completed Inventor Module | Porting & Inventor 2021-2027 COM TypeLib Nuances |
+| :--- | :--- | :--- |
+| `scripts/sw_enums` / `swconst` | `scripts/inv_enums.py` | Added TypeLib-verified `MassPropertiesAccuracyEnum` (`24577..24581`), `InferredTypeEnum` (`24833..24835`), `MeasureTypeEnum`, `ParameterTypeEnum` (`11521..11525`), `ToleranceTypeEnum` (`31233..31246`), `ModelValueTypeEnum`, `LevelOfDetailEnum`, `DesignViewTypeEnum`, `AssetTypeEnum` (`99073..99076`), `AssetValueTypeEnum` (`99329..99338`), `AppearanceSourceTypeEnum` (`100609..100617`), `ColorSourceTypeEnum`, supplemental `UnitsTypeEnum` (`kTextUnits=11346`, `kBooleanUnits=11347`), `ObjectTypeEnum` entries, and standard iProperty Set OLE FormatIDs (`PROPERTY_SET_FORMAT_IDS`). |
+| `scripts/sw_measure.py` | `scripts/inv_measure.py` | Full B-Rep metrology: overall & per-body `SurfaceBody.RangeBox` (`cm -> mm`) + solid/surface body counts; `MassProperties` verified database units (`Mass` in `kg`, `Volume` in `cm^3` -> `mm^3`, `Area` in `cm^2` -> `mm^2`, `CenterOfMass` in `cm` -> `mm`, `XYZMomentsOfInertia` / `PrincipalMomentsOfInertia` in `kg*cm^2` -> `kg*mm^2` `*100`, `RadiusOfGyration` in `cm` -> `mm`) with non-destructive `density_kg_m3` estimation override; cylindrical hole vs. external boss classification via outward normal dot radial vector (with `Face.IsParamReversed` fallback) + `validate_hole_positions`; point-to-point & `MeasureTools.GetMinimumDistance` / `GetAngle` (`cm -> mm`, `rad -> deg`) with analytical fallback; `AssemblyComponentDefinition.AnalyzeInterference` (`cm^3 -> mm^3`, `manual_review_required=True`); and `check_tolerance_fit` (ISO 286 / TCVN 2244). |
+| `scripts/sw_document_data.py` | `scripts/inv_document_data.py` | Standard iProperty sets (`Inventor Summary Information`, `Inventor Document Summary Information`, `Design Tracking Properties`, `Inventor User Defined Properties`) with TypeLib-verified `PropertySet.Add(PropValue, Name)` argument order (value FIRST, name SECOND), type coercion, readback verification, and Vietnam TCVN title-block helper (`set_tcvn_metadata`: `Part Number`, `DrawingNo`, `Title`, `Description`, `Designer`, `Author`, `Material`, `GeneralTolerance`, `SurfaceRoughness`, `Standard`, `Revision Number`, `Project`). Full `UserParameters` & `ModelParameters` management using TypeLib-verified `UserParameters.AddByExpression(Name, Expression, UnitsSpecifier)` (`mm -> cm`, `deg -> rad`) + `Update2(True)`. **Major 25 Gate**: TypeLib confirms `ModelState`/`ModelStates` are absent in Inventor 2021 (Major 25); safely falls back to `RepresentationsManager` (`DesignViewRepresentations` / `LevelOfDetailRepresentations`) and returns structured `capability_gap("model_states", ...)` when ModelStates-only actions are requested on Major 25. |
+| `scripts/sw_appearance.py` | `scripts/inv_appearance.py` | Enumerates `app.AssetLibraries`, `app.ActiveMaterialLibrary`, `app.ActiveAppearanceLibrary`, and document-local `MaterialAssets` / `AppearanceAssets`. Safe material assignment (`PartDocument.ActiveMaterial`) with `Asset.CopyTo(doc, True)` library copy, case-insensitive/substring lookup, graceful warning + closest suggestions when absent (never crashes pipeline unless `strict=True`), and physical density readback. Safe appearance assignment on part, solid body, selected B-Rep faces (`inv_edge_select`), feature, or assembly occurrence via preset library appearance OR custom RGB (`0..255` / `#RRGGBB` / `PRESET_COLORS`) + transparency/glossiness through `ColorAssetValue` + `TransientObjects.CreateColor`, with verified RGB readback. |
+
+---
+
+## 7. Planned CAD-Specific Ports (Remaining Phases 1B, 2, and 3)
+
+### Phase 1B (Remaining): Export, Visual Review, and Spec Builder
 
 | Source SolidWorks Module | Planned Inventor Module | Key Inventor API Mechanics |
 | :--- | :--- | :--- |
-| `scripts/sw_measure.py` | `scripts/inv_measure.py` | `SurfaceBody.RangeBox` (`cm -> mm`), `MassProperties` (`Mass`, `Volume`, `Area`, `CenterOfMass`), cylindrical hole inspection. |
 | `scripts/sw_export.py` | `scripts/inv_export.py` | Translator Add-ins (`STEP_TRANSLATOR_CLSID`, `PDF_TRANSLATOR_CLSID`), STL/OBJ/DWG export strictly into `CAD-Workspace\Inventor`. |
 | `scripts/sw_review.py` | `scripts/inv_review.py` | `doc.Update2(True)` health check, `ActiveView.Camera` standard orientations (`Iso/Front/Top/Right`), `SaveAsBitmap` PNG pack, and `*_review_report.json` with `inventor_brep` evidence. |
-| `scripts/sw_appearance.py` | `scripts/inv_appearance.py` | `Document.ActiveAppearance` / `AssetLibrary` material and appearance assignment with RGB readback. |
 | `scripts/build_from_spec.py` | `scripts/inv_build_from_spec.py` | Idempotent `design_spec.py` -> Inventor `.ipt` builder with automatic `compare_verification()`. |
 
 ### Phase 2: 2D Engineering Drawings, GD&T, and Tolerance Extraction
@@ -138,14 +149,13 @@ Completed and unit-tested with 100% TypeLib-verified COM signatures and enums (`
 | `scripts/sw_gdt_annotation.py` + `sw_gdt_options.py` + `sw_gdt_copy.py` | `scripts/inv_gdt_annotation.py` | `FeatureControlFrames`, `DatumIdentifierSymbols`, `SurfaceTextureSymbols`, composite frames, and ISO datum modifiers. |
 | `scripts/sw_tolerance_extract.py` | `scripts/inv_tolerance_extract.py` | `ModelDimensions` / `Parameters` tolerance readback (`ToleranceType`, upper/lower deviations). |
 
-### Phase 3: Assemblies, Sheet Metal, Properties, and Delivery Packaging
+### Phase 3: Assemblies, Sheet Metal, and Delivery Packaging
 
 | Source SolidWorks Module | Planned Inventor Module | Key Inventor API Mechanics |
 | :--- | :--- | :--- |
 | `scripts/sw_assembly.py` | `scripts/inv_assembly.py` | `AssemblyComponentDefinition.Occurrences.Add`, `Constraints.AddMateConstraint` / `AddFlushConstraint` / `AddInsertConstraint` / `AddAngleConstraint`, `AnalyzeInterference`, grounded/DOF checks. |
 | `scripts/sw_sheet_metal.py` | `scripts/inv_sheet_metal.py` | `SheetMetalComponentDefinition`, `SheetMetalStyles` (thickness, bend radius, K-factor), `FaceFeatures`, `FlangeFeatures`, `Unfold` / `FlatPattern`, flat-pattern DXF export. |
 | `scripts/sw_weldment.py` | `scripts/inv_weldment.py` | `WeldmentComponentDefinition` preparations, fillet/groove welds, and machining features. |
-| `scripts/sw_document_data.py` | `scripts/inv_document_data.py` | `PropertySets` (iProperties), `UserParameters`, version-gated `ModelStates` (`Major >= 26`) vs `RepresentationsManager` (`Major 25`). |
 | `scripts/sw_delivery.py` | `scripts/inv_delivery.py` | `BOM.BOMViews` (`Structured` / `Parts Only`) CSV export, `PackAndGoComponent` staging with SHA-256 manifest, `replace_bom_view` gated at `Major >= 31`. |
 | `scripts/sw_file_rename.py` / `sw_rename_copy.py` / `sw_assembly_rename.py` | `scripts/inv_file_rename.py` | Safe read-only rename preview and isolated copy-with-reference-update inside `CAD-Workspace\Inventor`. |
 | `scripts/sw_gear.py` / `sw_spring.py` / `sw_sprocket.py` | `scripts/inv_standard_parts.py` | Parametric spur gear, helical spring, and roller sprocket builders (non-certified demo/reference solids unless verified). |

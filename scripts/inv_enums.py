@@ -102,7 +102,7 @@ class CameraProjectionTypeEnum(IntEnum):
 
 
 class UnitsTypeEnum(IntEnum):
-    """Autodesk Inventor UnitsTypeEnum values for length, angle, and mass."""
+    """Autodesk Inventor UnitsTypeEnum values for length, angle, mass, area, volume, text, and bool."""
 
     kUnitlessUnits = 11265
     kDefaultDisplayLengthUnits = 11266
@@ -121,6 +121,15 @@ class UnitsTypeEnum(IntEnum):
     kDatabaseMassUnits = 11282
     kKilogramMassUnits = 11283
     kGramMassUnits = 11284
+    kSecondTimeUnits = 11290
+    kCelsiusTemperatureUnits = 11296
+    kLiterVolumeUnits = 11302
+    kPascalPressureUnits = 11308
+    kNewtonForceUnits = 11311
+    kRPMAngularVelocityUnits = 11321
+    kCompositeUnits = 11322
+    kTextUnits = 11346
+    kBooleanUnits = 11347
 
 
 class IOMechanismEnum(IntEnum):
@@ -368,6 +377,142 @@ class RibThicknessPlaneEnum(IntEnum):
     kRibThicknessAtRoot = 93954
 
 
+class MassPropertiesAccuracyEnum(IntEnum):
+    """Autodesk Inventor MassPropertiesAccuracyEnum values (TypeLib verified)."""
+
+    k_Low = 24577
+    k_Medium = 24578
+    k_High = 24579
+    k_VeryHigh = 24580
+    k_None = 24581
+
+
+class InferredTypeEnum(IntEnum):
+    """Autodesk Inventor InferredTypeEnum values for MeasureTools.GetMinimumDistance."""
+
+    kNoInference = 24833
+    kInferredLine = 24834
+    kInferredPoint = 24835
+
+
+class MeasureTypeEnum(IntEnum):
+    """Autodesk Inventor MeasureTypeEnum values."""
+
+    kDistanceMeasure = 72705
+    kAngleMeasure = 72706
+
+
+class ParameterTypeEnum(IntEnum):
+    """Autodesk Inventor ParameterTypeEnum values (TypeLib verified)."""
+
+    kModelParameter = 11521
+    kReferenceParameter = 11522
+    kTableParameter = 11523
+    kUserParameter = 11524
+    kDerivedParameter = 11525
+
+
+class ToleranceTypeEnum(IntEnum):
+    """Autodesk Inventor ToleranceTypeEnum values (TypeLib verified)."""
+
+    kDefaultTolerance = 31233
+    kOverrideTolerance = 31234
+    kSymmetricTolerance = 31235
+    kDeviationTolerance = 31236
+    kLimitsStackedTolerance = 31237
+    kLimitLinearTolerance = 31238
+    kMaxTolerance = 31239
+    kMinTolerance = 31240
+    kLimitsFitsStackedTolerance = 31241
+    kLimitsFitsLinearTolerance = 31242
+    kLimitsFitsShowSizeTolerance = 31243
+    kLimitsFitsShowTolerance = 31244
+    kBasicTolerance = 31245
+    kReferenceTolerance = 31246
+
+
+class ModelValueTypeEnum(IntEnum):
+    """Autodesk Inventor ModelValueTypeEnum values."""
+
+    kNominalValue = 31489
+    kLowerValue = 31490
+    kUpperValue = 31491
+    kMedianValue = 31492
+
+
+class LevelOfDetailEnum(IntEnum):
+    """Autodesk Inventor LevelOfDetailEnum values (Major 25 RepresentationsManager)."""
+
+    kMasterLevelOfDetail = 56065
+    kAllComponentsSuppressedLevelOfDetail = 56066
+    kAllPartsSuppressedLevelOfDetail = 56067
+    kAllContentSuppressedLevelOfDetail = 56068
+    kSandboxLevelOfDetail = 56069
+    kTransientLevelOfDetail = 56070
+    kSubstituteLevelOfDetail = 56071
+    kCustomLevelOfDetail = 56072
+    kLastActiveLevelOfDetail = 56073
+
+
+class DesignViewTypeEnum(IntEnum):
+    """Autodesk Inventor DesignViewTypeEnum values."""
+
+    kMasterDesignViewType = 57345
+    kPrivateDesignViewType = 57346
+    kPublicDesignViewType = 57347
+    kTransientDesignViewType = 57348
+    kAllVisibleDesignViewType = 57349
+    kNothingVisibleDesignViewType = 57350
+    kLastActiveDesignViewType = 57351
+
+
+class AssetTypeEnum(IntEnum):
+    """Autodesk Inventor AssetTypeEnum values (TypeLib verified)."""
+
+    kAssetTypeAppearance = 99073
+    kAssetTypeMaterial = 99074
+    kAssetTypePhysicalProperties = 99075
+    kAssetTypeUnknown = 99076
+
+
+class AssetValueTypeEnum(IntEnum):
+    """Autodesk Inventor AssetValueTypeEnum values (TypeLib verified)."""
+
+    kAssetValueTypeBoolean = 99329
+    kAssetValueTypeInteger = 99330
+    kAssetValueTypeChoice = 99331
+    kAssetValueTypeFloat = 99332
+    kAssetValueTypeString = 99333
+    kAssetValueTypeFilename = 99334
+    kAssetValueTypeColor = 99335
+    kAssetValueTypeTextureType = 99336
+    kAssetValueTypeReference = 99337
+    kAssetValueUnknownType = 99338
+
+
+class AppearanceSourceTypeEnum(IntEnum):
+    """Autodesk Inventor AppearanceSourceTypeEnum values (TypeLib verified)."""
+
+    kOverrideAppearance = 100609
+    kFeatureAppearance = 100610
+    kBodyAppearance = 100611
+    kPartAppearance = 100612
+    kWeldsAppearance = 100613
+    kMaterialAppearance = 100614
+    kComponentOccurrenceAppearance = 100615
+    kDefaultAppearance = 100616
+    kMeshFeatureAppearance = 100617
+
+
+class ColorSourceTypeEnum(IntEnum):
+    """Autodesk Inventor ColorSourceTypeEnum values."""
+
+    kOverrideColorSource = 79105
+    kAutomaticColorSource = 79106
+    kLayerColorSource = 79107
+    kSheetColorSource = 79108
+
+
 class ObjectTypeEnum(IntEnum):
     """Verified subset of Autodesk Inventor ObjectTypeEnum values for B-Rep, Sketch & Part Features."""
 
@@ -448,6 +593,44 @@ class ObjectTypeEnum(IntEnum):
     kCircularPatternFeatureDefinitionObject = 84058880
     kMirrorFeatureDefinitionObject = 84059136
 
+    # Metrology, iProperties, Parameters, Representations, and Assets (Phase 1B-2a)
+    kPropertySetsObject = 50338304
+    kPropertySetObject = 50338560
+    kPropertyObject = 50339072
+    kParametersObject = 50347008
+    kModelParametersObject = 50347264
+    kReferenceParametersObject = 50347520
+    kUserParametersObject = 50347776
+    kModelParameterObject = 50348544
+    kReferenceParameterObject = 50348800
+    kUserParameterObject = 50349056
+    kTableParameterObject = 50349312
+    kMassPropertiesObject = 50366208
+    kToleranceObject = 50377984
+    kColorObject = 50383104
+    kMeasureToolsObject = 50413568
+    kAssetLibrariesObject = 50447616
+    kAssetLibraryObject = 50447872
+    kAssetsObject = 50448128
+    kAssetObject = 50448640
+    kMaterialAssetObject = 50448896
+    kAssetValueObject = 50449664
+    kChoiceAssetValueObject = 50449920
+    kFloatAssetValueObject = 50450176
+    kIntegerAssetValueObject = 50450432
+    kBooleanAssetValueObject = 50450944
+    kColorAssetValueObject = 50451200
+    kTextureAssetValueObject = 50451456
+    kStringAssetValueObject = 50451712
+    kComponentOccurrenceObject = 67113776
+    kInterferenceResultsObject = 100668160
+    kInterferenceResultObject = 100668416
+    kRepresentationsManagerObject = 100678400
+    kDesignViewRepresentationsObject = 100679168
+    kDesignViewRepresentationObject = 100679424
+    kLevelOfDetailRepresentationsObject = 100679680
+    kLevelOfDetailRepresentationObject = 100679936
+
 
 # Top-level aliases for convenient direct imports
 PartFeatureExtentEnum = ExtentTypeEnum
@@ -501,6 +684,40 @@ TRANSLATOR_CLSIDS: dict[str, str] = {
     "PDF": PDF_TRANSLATOR_CLSID,
 }
 
+# Standard Autodesk Inventor iProperty Set Names and OLE/COM FormatIDs (InternalName)
+PROPERTY_SET_SUMMARY_NAME = "Inventor Summary Information"
+PROPERTY_SET_DOC_SUMMARY_NAME = "Inventor Document Summary Information"
+PROPERTY_SET_DESIGN_TRACKING_NAME = "Design Tracking Properties"
+PROPERTY_SET_USER_DEFINED_NAME = "Inventor User Defined Properties"
+
+PROPERTY_SET_SUMMARY_FMTID = "{F29F85E0-4FF9-1068-AB91-08002B27B3D9}"
+PROPERTY_SET_DOC_SUMMARY_FMTID = "{D5CDD502-2E9C-101B-9397-08002B2CF9AE}"
+PROPERTY_SET_DESIGN_TRACKING_FMTID = "{32853F0F-3444-11D1-9E93-0060B03C1CA6}"
+PROPERTY_SET_USER_DEFINED_FMTID = "{D5CDD505-2E9C-101B-9397-08002B2CF9AE}"
+
+PROPERTY_SET_FORMAT_IDS: dict[str, str] = {
+    PROPERTY_SET_SUMMARY_NAME: PROPERTY_SET_SUMMARY_FMTID,
+    PROPERTY_SET_DOC_SUMMARY_NAME: PROPERTY_SET_DOC_SUMMARY_FMTID,
+    PROPERTY_SET_DESIGN_TRACKING_NAME: PROPERTY_SET_DESIGN_TRACKING_FMTID,
+    PROPERTY_SET_USER_DEFINED_NAME: PROPERTY_SET_USER_DEFINED_FMTID,
+}
+
+PROPERTY_SET_NAMES_BY_FMTID: dict[str, str] = {
+    fmtid.upper(): name for name, fmtid in PROPERTY_SET_FORMAT_IDS.items()
+}
+
+# Top-level Phase 1B-2a enum aliases
+kAssetTypeAppearance = int(AssetTypeEnum.kAssetTypeAppearance)
+kAssetTypeMaterial = int(AssetTypeEnum.kAssetTypeMaterial)
+kAssetTypePhysicalProperties = int(AssetTypeEnum.kAssetTypePhysicalProperties)
+kAssetValueTypeColor = int(AssetValueTypeEnum.kAssetValueTypeColor)
+kAssetValueTypeFloat = int(AssetValueTypeEnum.kAssetValueTypeFloat)
+kModelParameter = int(ParameterTypeEnum.kModelParameter)
+kUserParameter = int(ParameterTypeEnum.kUserParameter)
+kReferenceParameter = int(ParameterTypeEnum.kReferenceParameter)
+k_High = int(MassPropertiesAccuracyEnum.k_High)
+k_VeryHigh = int(MassPropertiesAccuracyEnum.k_VeryHigh)
+
 # SoftwareVersion.Major -> Autodesk Inventor Release Year
 MIN_SUPPORTED_MAJOR = 25
 MAJOR_TO_YEAR: dict[int, int] = {
@@ -527,6 +744,7 @@ DOCUMENT_TYPE_NAMES: dict[int, str] = {
 }
 
 UNITS_TYPE_NAMES: dict[int, str] = {
+    int(UnitsTypeEnum.kUnitlessUnits): "ul",
     int(UnitsTypeEnum.kCentimeterLengthUnits): "cm",
     int(UnitsTypeEnum.kMillimeterLengthUnits): "mm",
     int(UnitsTypeEnum.kMeterLengthUnits): "m",
@@ -537,6 +755,60 @@ UNITS_TYPE_NAMES: dict[int, str] = {
     int(UnitsTypeEnum.kDegreeAngleUnits): "deg",
     int(UnitsTypeEnum.kKilogramMassUnits): "kg",
     int(UnitsTypeEnum.kGramMassUnits): "g",
+    int(UnitsTypeEnum.kTextUnits): "text",
+    int(UnitsTypeEnum.kBooleanUnits): "bool",
+}
+
+PARAMETER_TYPE_NAMES: dict[int, str] = {
+    int(ParameterTypeEnum.kModelParameter): "model",
+    int(ParameterTypeEnum.kReferenceParameter): "reference",
+    int(ParameterTypeEnum.kTableParameter): "table",
+    int(ParameterTypeEnum.kUserParameter): "user",
+    int(ParameterTypeEnum.kDerivedParameter): "derived",
+}
+
+TOLERANCE_TYPE_NAMES: dict[int, str] = {
+    int(ToleranceTypeEnum.kDefaultTolerance): "default",
+    int(ToleranceTypeEnum.kOverrideTolerance): "override",
+    int(ToleranceTypeEnum.kSymmetricTolerance): "symmetric",
+    int(ToleranceTypeEnum.kDeviationTolerance): "deviation",
+    int(ToleranceTypeEnum.kLimitsStackedTolerance): "limits_stacked",
+    int(ToleranceTypeEnum.kLimitLinearTolerance): "limits_linear",
+    int(ToleranceTypeEnum.kMaxTolerance): "max",
+    int(ToleranceTypeEnum.kMinTolerance): "min",
+    int(ToleranceTypeEnum.kLimitsFitsStackedTolerance): "limits_fits_stacked",
+    int(ToleranceTypeEnum.kLimitsFitsLinearTolerance): "limits_fits_linear",
+    int(ToleranceTypeEnum.kLimitsFitsShowSizeTolerance): "limits_fits_show_size",
+    int(ToleranceTypeEnum.kLimitsFitsShowTolerance): "limits_fits_show_tolerance",
+    int(ToleranceTypeEnum.kBasicTolerance): "basic",
+    int(ToleranceTypeEnum.kReferenceTolerance): "reference",
+}
+
+MASS_ACCURACY_NAMES: dict[int, str] = {
+    int(MassPropertiesAccuracyEnum.k_Low): "low",
+    int(MassPropertiesAccuracyEnum.k_Medium): "medium",
+    int(MassPropertiesAccuracyEnum.k_High): "high",
+    int(MassPropertiesAccuracyEnum.k_VeryHigh): "very_high",
+    int(MassPropertiesAccuracyEnum.k_None): "none",
+}
+
+ASSET_TYPE_NAMES: dict[int, str] = {
+    int(AssetTypeEnum.kAssetTypeAppearance): "appearance",
+    int(AssetTypeEnum.kAssetTypeMaterial): "material",
+    int(AssetTypeEnum.kAssetTypePhysicalProperties): "physical_properties",
+    int(AssetTypeEnum.kAssetTypeUnknown): "unknown",
+}
+
+APPEARANCE_SOURCE_NAMES: dict[int, str] = {
+    int(AppearanceSourceTypeEnum.kOverrideAppearance): "override",
+    int(AppearanceSourceTypeEnum.kFeatureAppearance): "feature",
+    int(AppearanceSourceTypeEnum.kBodyAppearance): "body",
+    int(AppearanceSourceTypeEnum.kPartAppearance): "part",
+    int(AppearanceSourceTypeEnum.kWeldsAppearance): "welds",
+    int(AppearanceSourceTypeEnum.kMaterialAppearance): "material",
+    int(AppearanceSourceTypeEnum.kComponentOccurrenceAppearance): "occurrence",
+    int(AppearanceSourceTypeEnum.kDefaultAppearance): "default",
+    int(AppearanceSourceTypeEnum.kMeshFeatureAppearance): "mesh_feature",
 }
 
 CURVE_TYPE_NAMES: dict[int, str] = {
@@ -707,3 +979,28 @@ def constraint_status_name(status: int) -> str:
 def health_status_name(status: int) -> str:
     """Return a normalized lowercase health label for a HealthStatusEnum integer."""
     return HEALTH_STATUS_NAMES.get(int(status), f"unknown({status})")
+
+
+def parameter_type_name(param_type: int) -> str:
+    """Return a normalized lowercase label for a ParameterTypeEnum integer."""
+    return PARAMETER_TYPE_NAMES.get(int(param_type), f"unknown({param_type})")
+
+
+def tolerance_type_name(tol_type: int) -> str:
+    """Return a normalized lowercase label for a ToleranceTypeEnum integer."""
+    return TOLERANCE_TYPE_NAMES.get(int(tol_type), f"unknown({tol_type})")
+
+
+def mass_accuracy_name(accuracy: int) -> str:
+    """Return a normalized lowercase label for a MassPropertiesAccuracyEnum integer."""
+    return MASS_ACCURACY_NAMES.get(int(accuracy), f"unknown({accuracy})")
+
+
+def asset_type_name(asset_type: int) -> str:
+    """Return a normalized lowercase label for an AssetTypeEnum integer."""
+    return ASSET_TYPE_NAMES.get(int(asset_type), f"unknown({asset_type})")
+
+
+def appearance_source_name(source_type: int) -> str:
+    """Return a normalized lowercase label for an AppearanceSourceTypeEnum integer."""
+    return APPEARANCE_SOURCE_NAMES.get(int(source_type), f"unknown({source_type})")

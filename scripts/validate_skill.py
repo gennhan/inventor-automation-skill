@@ -53,6 +53,10 @@ REQUIRED_FILES = [
     "scripts/inv_part.py",
     "scripts/inv_hole_features.py",
     "scripts/inv_pattern.py",
+    # Phase 1B-2a metrology, document properties/parameters, and material/appearance
+    "scripts/inv_measure.py",
+    "scripts/inv_document_data.py",
+    "scripts/inv_appearance.py",
     # Phase 1A MCP server & governance layer
     "mcp-server/discovery.py",
     "mcp-server/policy.py",
@@ -74,6 +78,7 @@ REQUIRED_FILES = [
     "tests/test_inv_phase1a.py",
     "tests/test_inv_phase1b1a.py",
     "tests/test_inv_phase1b1b.py",
+    "tests/test_inv_phase1b2a.py",
 ]
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
