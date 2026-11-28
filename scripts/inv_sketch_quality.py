@@ -250,6 +250,17 @@ def _count_sketch_entities_and_audit_geometry(sketch: Any) -> dict[str, Any]:
                 counts["points"] += 1
             else:
                 counts["other"] += 1
+        if counts["points"] == 0:
+            points_col = getattr(sketch, "SketchPoints", None)
+            if points_col is not None:
+                try:
+                    pt_count = int(points_col.Count)
+                    if pt_count > 0:
+                        counts["points"] = pt_count
+                        if counts["total"] == 0:
+                            counts["total"] = pt_count
+                except Exception:
+                    pass
     else:
         # Fallback to individual typed collections if SketchEntities is omitted in a mock
         for col_attr, key in (
@@ -300,17 +311,28 @@ def _count_sketch_entities_and_audit_geometry(sketch: Any) -> dict[str, Any]:
                 clusters.append([pt])
         open_endpoint_count = sum(1 for cluster in clusters if len(cluster) == 1)
 
-    has_open_loop = open_profile_paths > 0 or open_endpoint_count > 0
+    has_curves = (
+        counts["lines"] > 0
+        or counts["circles"] > 0
+        or counts["arcs"] > 0
+        or counts["splines"] > 0
+        or counts["ellipses"] > 0
+    )
+    is_hole_center_points = (not has_curves) and counts["points"] > 0 and counts["other"] == 0
+    has_open_loop = (not is_hole_center_points) and (
+        open_profile_paths > 0 or open_endpoint_count > 0
+    )
 
     return {
         "entity_counts": counts,
         "degenerate_entities": degenerate_entities,
         "unreferenced_construction": unreferenced_construction,
-        "open_profile_paths": open_profile_paths,
+        "open_profile_paths": 0 if is_hole_center_points else open_profile_paths,
         "closed_profile_paths": closed_profile_paths,
-        "open_endpoint_count": open_endpoint_count,
+        "open_endpoint_count": 0 if is_hole_center_points else open_endpoint_count,
         "has_closed_curve": has_closed_curve or closed_profile_paths > 0,
         "has_open_loop": has_open_loop,
+        "is_hole_center_points": is_hole_center_points,
     }
 
 
@@ -332,6 +354,7 @@ def inspect_sketch(sketch: Any, *, check_profiles: bool = True) -> dict[str, Any
     record: dict[str, Any] = {
         "name": None,
         "status": "blocked",
+        "sketch_role": "profile",
         "constraint_status_code": None,
         "constraint_status": "unknown",
         "health_status_code": None,
@@ -430,10 +453,12 @@ def inspect_sketch(sketch: Any, *, check_profiles: bool = True) -> dict[str, Any
 
         # Entity counts & contour/geometry audit
         geo_audit = _count_sketch_entities_and_audit_geometry(sketch)
+        is_hole_center_points = bool(geo_audit.get("is_hole_center_points"))
+        record["sketch_role"] = "hole_center_points" if is_hole_center_points else "profile"
         record["entity_counts"] = geo_audit["entity_counts"]
         record["degenerate_entities"] = geo_audit["degenerate_entities"]
         record["unreferenced_construction"] = geo_audit["unreferenced_construction"]
-        if check_profiles:
+        if check_profiles and not is_hole_center_points:
             record["open_loop_detected"] = bool(geo_audit["has_open_loop"])
             record["open_endpoint_count"] = geo_audit["open_endpoint_count"]
             record["open_profile_paths"] = geo_audit["open_profile_paths"]
@@ -456,6 +481,14 @@ def inspect_sketch(sketch: Any, *, check_profiles: bool = True) -> dict[str, Any
                     "id": "SKETCH-CON-001",
                     "status": "fail",
                     "message": "Sketch is over-constrained; remove conflicting constraints or dimensions.",
+                }
+            )
+        elif is_hole_center_points:
+            checks.append(
+                {
+                    "id": "SKETCH-CON-001",
+                    "status": "pass",
+                    "message": "Point-only hole-center placement sketch.",
                 }
             )
         elif cs_code == int(ConstraintStatusEnum.kUnderConstrainedConstraintStatus):
@@ -524,13 +557,22 @@ def inspect_sketch(sketch: Any, *, check_profiles: bool = True) -> dict[str, Any
 
         # 4. Driving dimensions presence check
         if record["driving_dimension_count"] == 0:
-            checks.append(
-                {
-                    "id": "SKETCH-DIM-001",
-                    "status": "warn",
-                    "message": "Sketch has zero driving dimensions; verify parametric intent.",
-                }
-            )
+            if is_hole_center_points:
+                checks.append(
+                    {
+                        "id": "SKETCH-DIM-001",
+                        "status": "pass",
+                        "message": "Point-only hole-center placement sketch does not require profile driving dimensions.",
+                    }
+                )
+            else:
+                checks.append(
+                    {
+                        "id": "SKETCH-DIM-001",
+                        "status": "warn",
+                        "message": "Sketch has zero driving dimensions; verify parametric intent.",
+                    }
+                )
         else:
             checks.append(
                 {

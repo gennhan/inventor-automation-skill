@@ -151,6 +151,7 @@ TCVN_FIELD_ALIASES: dict[str, tuple[str, str]] = {
     "drawing_no": ("DrawingNo", PROPERTY_SET_USER_DEFINED_NAME),
     "drawingno": ("DrawingNo", PROPERTY_SET_USER_DEFINED_NAME),
     "title": ("Title", PROPERTY_SET_SUMMARY_NAME),
+    "subject": ("Subject", PROPERTY_SET_SUMMARY_NAME),
     "description": ("Description", PROPERTY_SET_DESIGN_TRACKING_NAME),
     "designer": ("Designer", PROPERTY_SET_DESIGN_TRACKING_NAME),
     "author": ("Author", PROPERTY_SET_SUMMARY_NAME),
@@ -341,8 +342,19 @@ def _get_property_set(doc: Any, set_name_or_alias: str) -> tuple[Any, str, str]:
     raise LookupError(f"PropertySet '{set_name_or_alias}' not found on document.")
 
 
+_SUMMARY_INFO_PROP_IDS: dict[str, int] = {
+    "title": 2,
+    "subject": 3,
+    "author": 4,
+    "keywords": 5,
+    "comments": 6,
+    "last saved by": 8,
+    "revision number": 9,
+}
+
+
 def _find_property_in_set(prop_set: Any, prop_name: str) -> Any | None:
-    """Find a Property inside a PropertySet (direct Item(name), then 1-based case-insensitive scan)."""
+    """Find a Property inside a PropertySet (Item(name), 1-based scan, then Summary Info ItemByPropId)."""
     item_fn = getattr(prop_set, "Item", None)
     if callable(item_fn):
         try:
@@ -358,6 +370,20 @@ def _find_property_in_set(prop_set: Any, prop_name: str) -> Any | None:
         pdisp = str(getattr(prop, "DisplayName", "") or "")
         if pname.lower() == target_lower or pdisp.lower() == target_lower:
             return prop
+
+    prop_id = _SUMMARY_INFO_PROP_IDS.get(target_lower)
+    if prop_id is not None:
+        ps_name = str(getattr(prop_set, "Name", "") or "").lower()
+        ps_internal = str(getattr(prop_set, "InternalName", "") or "").upper()
+        if ps_name == PROPERTY_SET_SUMMARY_NAME.lower() or ps_internal == PROPERTY_SET_SUMMARY_FMTID:
+            by_id_fn = getattr(prop_set, "ItemByPropId", None)
+            if callable(by_id_fn):
+                try:
+                    prop = by_id_fn(prop_id)
+                    if prop is not None:
+                        return prop
+                except Exception:
+                    pass
     return None
 
 
@@ -485,6 +511,7 @@ def read_all_properties(
         "Part Number",
         "DrawingNo",
         "Title",
+        "Subject",
         "Description",
         "Designer",
         "Author",
@@ -661,6 +688,7 @@ def set_tcvn_metadata(
     part_number: str | None = None,
     drawing_no: str | None = None,
     title: str | None = None,
+    subject: str | None = None,
     description: str | None = None,
     designer: str | None = None,
     author: str | None = None,
@@ -678,10 +706,19 @@ def set_tcvn_metadata(
 ) -> dict[str, Any]:
     """Populate standardized Vietnam TCVN / company drawing title-block iProperties with readback."""
     payload: dict[str, Any] = {}
+    effective_subject = subject
+    if effective_subject is None and title is not None:
+        try:
+            summary_ps, _actual, _internal = _get_property_set(doc, PROPERTY_SET_SUMMARY_NAME)
+            if _find_property_in_set(summary_ps, "Subject") is not None:
+                effective_subject = title
+        except LookupError:
+            pass
     field_map = {
         "Part Number": part_number,
         "DrawingNo": drawing_no,
         "Title": title,
+        "Subject": effective_subject,
         "Description": description,
         "Designer": designer,
         "Author": author,

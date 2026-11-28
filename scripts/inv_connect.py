@@ -32,7 +32,12 @@ EXACT_METRIC_TEMPLATE_CANDIDATES: dict[str, tuple[str, ...]] = {
     "part": ("Standard (mm).ipt", "Standard (DIN).ipt"),
     "sheet_metal": ("Sheet Metal (mm).ipt", "Sheet Metal (DIN).ipt"),
     "assembly": ("Standard (mm).iam", "Standard (DIN).iam"),
-    "drawing_idw": ("ISO.idw", "DIN.idw", "ANSI (mm).idw"),
+    "drawing_idw": (
+        "TTCN-Arial - Inventor 2021.idw",
+        "ISO.idw",
+        "DIN.idw",
+        "ANSI (mm).idw",
+    ),
     "drawing_dwg": ("ISO.dwg", "DIN.dwg", "ANSI (mm).dwg"),
 }
 
@@ -407,8 +412,9 @@ def resolve_metric_templates(
 
     Search order for each template type:
     0. Optional `INV_DRAWING_TEMPLATE` environment override (pins `.idw` or `.dwg`).
-    1. Exact Metric/ISO name (`Standard (mm).ipt`, `ISO.idw`, `ISO.dwg`, etc.) in
-       `templates_root` (Metric/en-US/root and 1-level subfolders, skipping `OldVersions`).
+    1. Exact preferred/Metric/ISO name (`TTCN-Arial - Inventor 2021.idw`, `Standard (mm).ipt`,
+       `ISO.idw`, `ISO.dwg`, etc.) in `templates_root` (Metric/en-US/root and 1-level subfolders,
+       skipping `OldVersions`).
     2. Generic name (`Standard.ipt`, `Standard.iam`, `Standard.idw`, `Standard.dwg`, etc.).
     3. First matching extension (`*.idw`, `*.dwg`) inside `templates_root` (up to 1 subfolder deep).
     4. Optional fallback to `C:\\Users\\Public\\Documents\\Autodesk\\Inventor <year>\\Templates\\en-US\\Metric\\`.
@@ -497,9 +503,12 @@ def resolve_metric_templates(
 
         found: Path | None = None
 
-        # Stage 1: Exact Metric/ISO names inside templates_root (and up to 1 subfolder deep)
-        for directory in search_dirs:
-            found = _find_named_file(directory, EXACT_METRIC_TEMPLATE_CANDIDATES[key])
+        # Stage 1: Exact preferred/Metric/ISO names in priority order across search_dirs
+        for candidate_name in EXACT_METRIC_TEMPLATE_CANDIDATES[key]:
+            for directory in search_dirs:
+                found = _find_named_file(directory, (candidate_name,))
+                if found is not None:
+                    break
             if found is not None:
                 break
 

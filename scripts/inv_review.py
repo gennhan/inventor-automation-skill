@@ -31,6 +31,8 @@ import re
 import struct
 import sys
 import zlib
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -584,6 +586,33 @@ def set_standard_view(
     }
 
 
+_WORK_VISIBILITY_ATTRS = ("UserWorkPlanes", "UserWorkAxes", "UserWorkPoints")
+
+
+@contextmanager
+def _suppress_work_feature_visibility(doc: Any) -> Iterator[dict[str, bool]]:
+    """Temporarily hide user WorkPlanes/WorkAxes/WorkPoints on ``doc.ObjectVisibility`` and always restore."""
+    saved: dict[str, bool] = {}
+    obj_vis = getattr(doc, "ObjectVisibility", None) if doc is not None else None
+    if obj_vis is not None:
+        for attr in _WORK_VISIBILITY_ATTRS:
+            if hasattr(obj_vis, attr):
+                try:
+                    saved[attr] = bool(getattr(obj_vis, attr))
+                    setattr(obj_vis, attr, False)
+                except Exception:
+                    pass
+    try:
+        yield saved
+    finally:
+        if obj_vis is not None and saved:
+            for attr, original in saved.items():
+                try:
+                    setattr(obj_vis, attr, original)
+                except Exception:
+                    pass
+
+
 def capture_view_png(
     app: Any,
     output_path: str | Path,
@@ -626,30 +655,31 @@ def capture_view_png(
         raise RuntimeError("No ActiveView is open in Autodesk Inventor to capture.")
 
     camera_meta: dict[str, Any] = {"view": None, "orientation_enum": None, "fitted": False}
-    if view_name is not None:
-        camera_meta = set_standard_view(app, view_name, fit=fit, display_mode=display_mode)
-    elif fit:
-        camera = getattr(active_view, "Camera", None)
-        if camera is not None:
-            try:
-                camera.Fit()
-                apply_fast = getattr(camera, "ApplyWithoutTransition", None)
-                if callable(apply_fast):
-                    apply_fast()
-                else:
-                    apply_fn = getattr(camera, "Apply", None)
-                    if callable(apply_fn):
-                        apply_fn()
-                camera_meta["fitted"] = True
-            except Exception:
-                pass
-
-    if clear_selection and target_doc is not None:
-        clear_selection_for_preview(target_doc)
-
     resolved.parent.mkdir(parents=True, exist_ok=True)
-    with silent_operation(app):
-        active_view.SaveAsBitmap(str(resolved), width_int, height_int)
+    with _suppress_work_feature_visibility(target_doc):
+        if view_name is not None:
+            camera_meta = set_standard_view(app, view_name, fit=fit, display_mode=display_mode)
+        elif fit:
+            camera = getattr(active_view, "Camera", None)
+            if camera is not None:
+                try:
+                    camera.Fit()
+                    apply_fast = getattr(camera, "ApplyWithoutTransition", None)
+                    if callable(apply_fast):
+                        apply_fast()
+                    else:
+                        apply_fn = getattr(camera, "Apply", None)
+                        if callable(apply_fn):
+                            apply_fn()
+                    camera_meta["fitted"] = True
+                except Exception:
+                    pass
+
+        if clear_selection and target_doc is not None:
+            clear_selection_for_preview(target_doc)
+
+        with silent_operation(app):
+            active_view.SaveAsBitmap(str(resolved), width_int, height_int)
 
     inspection = inspect_png_preview(resolved)
     ok = bool(inspection.get("exists")) and int(inspection.get("size_bytes") or 0) > 0
@@ -683,23 +713,25 @@ def capture_review_views(
     view_list = list(views) if views else list(DEFAULT_REVIEW_VIEWS)
     safe_base = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(basename or "review").strip()) or "review"
 
+    target_doc = doc if doc is not None else getattr(app, "ActiveDocument", None)
     previews: list[dict[str, Any]] = []
-    for view_name in view_list:
-        view_slug = str(view_name).strip().lower().replace(" ", "_")
-        target_png = resolved_dir / f"{safe_base}_{view_slug}.png"
-        entry = capture_view_png(
-            app,
-            target_png,
-            view_name=view_name,
-            width=width,
-            height=height,
-            doc=doc,
-            fit=True,
-            clear_selection=clear_selection,
-            display_mode=display_mode,
-            workspace_root=workspace_root,
-        )
-        previews.append(entry)
+    with _suppress_work_feature_visibility(target_doc):
+        for view_name in view_list:
+            view_slug = str(view_name).strip().lower().replace(" ", "_")
+            target_png = resolved_dir / f"{safe_base}_{view_slug}.png"
+            entry = capture_view_png(
+                app,
+                target_png,
+                view_name=view_name,
+                width=width,
+                height=height,
+                doc=doc,
+                fit=True,
+                clear_selection=clear_selection,
+                display_mode=display_mode,
+                workspace_root=workspace_root,
+            )
+            previews.append(entry)
 
     all_created = bool(previews) and all(
         item.get("exists") and int(item.get("size_bytes") or 0) > 0 for item in previews

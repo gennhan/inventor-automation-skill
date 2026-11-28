@@ -37,6 +37,8 @@ try:
     )
     from inv_edge_select import build_object_collection
     from inv_enums import (
+        HealthStatusEnum,
+        ObjectTypeEnum,
         PartFeatureExtentDirectionEnum,
     )
     from inv_part import (
@@ -60,6 +62,8 @@ except ImportError:
     )
     from .inv_edge_select import build_object_collection  # type: ignore[no-redef]
     from .inv_enums import (  # type: ignore[no-redef]
+        HealthStatusEnum,
+        ObjectTypeEnum,
         PartFeatureExtentDirectionEnum,
     )
     from .inv_part import (  # type: ignore[no-redef]
@@ -164,6 +168,7 @@ class HoleFeatureEvidence:
     full_tap_depth: bool | None = None
     thread_depth_mm: float | None = None
     tap_drill_mm: float | None = None
+    direction_auto_flipped: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize to plain JSON-compatible dictionary."""
@@ -354,6 +359,120 @@ def _call_distance_hole(
     return method(*base_args, False, deg_to_rad(tip_deg))
 
 
+def _is_workplane_placement(plane: Any, face_spec: Mapping[str, Any] | None) -> bool:
+    """Return True when the hole sketch is placed on a WorkPlane (not a B-Rep Face)."""
+    if face_spec is not None:
+        return False
+    raw_type = getattr(plane, "Type", None)
+    try:
+        if raw_type is not None and int(raw_type) == int(ObjectTypeEnum.kFaceObject):
+            return False
+    except (TypeError, ValueError):
+        pass
+    return True
+
+
+def _is_driver_lost(feature: Any, verification: Mapping[str, Any]) -> bool:
+    """Return True when the newly created hole evaluates to HealthStatus == 11780 (driver_lost)."""
+    driver_lost_code = int(HealthStatusEnum.kDriverLostHealth)
+    raw_health = getattr(feature, "HealthStatus", None)
+    if raw_health is not None:
+        try:
+            if int(raw_health) == driver_lost_code:
+                return True
+        except (TypeError, ValueError):
+            pass
+    v_code = verification.get("feature_health_code")
+    if v_code is not None:
+        try:
+            if int(v_code) == driver_lost_code:
+                return True
+        except (TypeError, ValueError):
+            pass
+    return str(verification.get("feature_health") or "").strip().lower() == "driver_lost"
+
+
+def _is_up_to_date(feature: Any, verification: Mapping[str, Any]) -> bool:
+    """Return True when the hole evaluates to HealthStatus == kUpToDateHealth (up_to_date)."""
+    ok_code = int(HealthStatusEnum.kUpToDateHealth)
+    raw_health = getattr(feature, "HealthStatus", None)
+    if raw_health is not None:
+        try:
+            return int(raw_health) == ok_code
+        except (TypeError, ValueError):
+            pass
+    v_code = verification.get("feature_health_code")
+    if v_code is not None:
+        try:
+            return int(v_code) == ok_code
+        except (TypeError, ValueError):
+            pass
+    return str(verification.get("feature_health") or "").strip().lower() == "up_to_date"
+
+
+def _cleanup_unhealthy_hole(app: Any, part_doc: Any, feature: Any) -> None:
+    """Cleanly delete/undo an unhealthy HoleFeature before retrying with flipped extent direction."""
+    delete_fn = getattr(feature, "Delete", None)
+    if callable(delete_fn):
+        def _do_delete() -> None:
+            try:
+                delete_fn()
+            except TypeError:
+                delete_fn(False, False, False)
+
+        try:
+            if getattr(app, "TransactionManager", None) is not None:
+                with inventor_transaction(app, part_doc, "Delete Unhealthy Hole"):
+                    _do_delete()
+            else:
+                _do_delete()
+            return
+        except Exception:
+            pass
+
+    tx_mgr = getattr(app, "TransactionManager", None)
+    undo_fn = getattr(tx_mgr, "UndoTransaction", None) if tx_mgr is not None else None
+    if callable(undo_fn):
+        try:
+            undo_fn()
+        except Exception:
+            pass
+
+
+def _execute_hole_with_auto_flip(
+    app: Any,
+    part_doc: Any,
+    *,
+    plane: Any,
+    face_spec: Mapping[str, Any] | None,
+    dir_label: str,
+    dir_code: int,
+    attempt_fn: Callable[[str, int], tuple[Any, str, str, str]],
+) -> tuple[Any, dict[str, Any], str, str, str, str, bool]:
+    """Create and verify a HoleFeature, retrying ONCE with opposite direction on WorkPlane driver_lost."""
+    feature, actual_name, sk_name, plane_label = attempt_fn(dir_label, dir_code)
+    verification = update_and_verify_part(part_doc, feature)
+
+    if _is_workplane_placement(plane, face_spec) and _is_driver_lost(feature, verification):
+        _cleanup_unhealthy_hole(app, part_doc, feature)
+        opp_label = "positive" if dir_label == "negative" else "negative"
+        _, opp_code = _hole_extent_direction(opp_label)
+        retry_feature, retry_name, retry_sk, retry_plane = attempt_fn(opp_label, opp_code)
+        retry_verification = update_and_verify_part(part_doc, retry_feature)
+        flipped_ok = _is_up_to_date(retry_feature, retry_verification)
+        return (
+            retry_feature,
+            retry_verification,
+            opp_label,
+            retry_name,
+            retry_sk,
+            retry_plane,
+            flipped_ok,
+        )
+
+    return feature, verification, dir_label, actual_name, sk_name, plane_label, False
+
+
 # ---------------------------------------------------------------------------
 # Standard Hole Creators (Drilled, CBore, CSink, SpotFace, Tapped ISO Metric)
 # ---------------------------------------------------------------------------
@@ -392,54 +511,72 @@ def create_drilled_hole(
     hole_feats = comp_def.Features.HoleFeatures
     label = feature_name or ("ThroughHole" if is_through else "BlindHole")
 
-    with inventor_transaction(app, part_doc, f"Create Drilled Hole ({label})"):
-        placement, sk_name, plane_label = _create_sketch_hole_placement(
-            app, part_doc, comp_def, pts, plane=plane, face_spec=face_spec
-        )
-        try:
-            if is_through:
-                feature = hole_feats.AddDrilledByThroughAllExtent(
-                    placement, mm_to_cm(dia), dir_code
-                )
-            else:
-                assert depth_val is not None
-                feature = _call_distance_hole(
-                    hole_feats.AddDrilledByDistanceExtent,
-                    (placement, mm_to_cm(dia), mm_to_cm(depth_val), dir_code),
-                    flat_bottom=bool(flat_bottom),
-                    bottom_tip_angle_deg=bottom_tip_angle_deg,
-                )
-        except Exception as exc:
-            raise HoleFeatureCreationError(
-                label,
-                {
-                    "operation": "HoleFeatures.AddDrilled",
-                    "plane": plane_label,
-                    "sketch_name": sk_name,
-                    "centers_mm": [list(p) for p in pts],
-                    "diameter_mm": dia,
-                    "depth_mm": depth_val,
-                    "through": is_through,
-                    "direction": dir_label,
-                    "error": str(exc),
-                },
-            ) from exc
-        if feature is None:
-            raise HoleFeatureCreationError(
-                label,
-                {
-                    "operation": "HoleFeatures.AddDrilled",
-                    "plane": plane_label,
-                    "sketch_name": sk_name,
-                    "centers_mm": [list(p) for p in pts],
-                    "diameter_mm": dia,
-                    "depth_mm": depth_val,
-                    "error": "COM method returned None",
-                },
+    def _create_once(cur_dir_label: str, cur_dir_code: int) -> tuple[Any, str, str, str]:
+        with inventor_transaction(app, part_doc, f"Create Drilled Hole ({label})"):
+            placement, sk_name, plane_label = _create_sketch_hole_placement(
+                app, part_doc, comp_def, pts, plane=plane, face_spec=face_spec
             )
-        actual_name = _set_feature_name(feature, feature_name)
+            try:
+                if is_through:
+                    feat = hole_feats.AddDrilledByThroughAllExtent(
+                        placement, mm_to_cm(dia), cur_dir_code
+                    )
+                else:
+                    assert depth_val is not None
+                    feat = _call_distance_hole(
+                        hole_feats.AddDrilledByDistanceExtent,
+                        (placement, mm_to_cm(dia), mm_to_cm(depth_val), cur_dir_code),
+                        flat_bottom=bool(flat_bottom),
+                        bottom_tip_angle_deg=bottom_tip_angle_deg,
+                    )
+            except Exception as exc:
+                raise HoleFeatureCreationError(
+                    label,
+                    {
+                        "operation": "HoleFeatures.AddDrilled",
+                        "plane": plane_label,
+                        "sketch_name": sk_name,
+                        "centers_mm": [list(p) for p in pts],
+                        "diameter_mm": dia,
+                        "depth_mm": depth_val,
+                        "through": is_through,
+                        "direction": cur_dir_label,
+                        "error": str(exc),
+                    },
+                ) from exc
+            if feat is None:
+                raise HoleFeatureCreationError(
+                    label,
+                    {
+                        "operation": "HoleFeatures.AddDrilled",
+                        "plane": plane_label,
+                        "sketch_name": sk_name,
+                        "centers_mm": [list(p) for p in pts],
+                        "diameter_mm": dia,
+                        "depth_mm": depth_val,
+                        "error": "COM method returned None",
+                    },
+                )
+            act_name = _set_feature_name(feat, feature_name)
+        return feat, act_name, sk_name, plane_label
 
-    verification = update_and_verify_part(part_doc, feature)
+    (
+        feature,
+        verification,
+        eff_dir_label,
+        actual_name,
+        sk_name,
+        plane_label,
+        auto_flipped,
+    ) = _execute_hole_with_auto_flip(
+        app,
+        part_doc,
+        plane=plane,
+        face_spec=face_spec,
+        dir_label=dir_label,
+        dir_code=dir_code,
+        attempt_fn=_create_once,
+    )
     evidence = HoleFeatureEvidence(
         feature_kind="through" if is_through else "blind",
         centers_mm=pts,
@@ -447,11 +584,12 @@ def create_drilled_hole(
         depth_mm=depth_val,
         through=is_through,
         plane=plane_label,
-        direction=dir_label,
+        direction=eff_dir_label,
         feature_names=(actual_name,),
         sketch_name=sk_name,
         flat_bottom=None if is_through else bool(flat_bottom),
         bottom_tip_angle_deg=None if (is_through or flat_bottom) else float(bottom_tip_angle_deg),
+        direction_auto_flipped=auto_flipped,
     )
     verification["feature_created"] = True
     verification["feature_evidence"] = evidence.to_dict()
@@ -558,56 +696,76 @@ def create_counterbore_hole(
         depth_val = None
 
     hole_feats = comp_def.Features.HoleFeatures
-    with inventor_transaction(app, part_doc, f"Create Counterbore Hole ({name})"):
-        placement, sk_name, plane_label = _create_sketch_hole_placement(
-            app, part_doc, comp_def, pts, plane=plane, face_spec=face_spec
-        )
-        try:
-            if is_through:
-                feature = hole_feats.AddCBoreByThroughAllExtent(
-                    placement,
-                    mm_to_cm(dia),
-                    dir_code,
-                    mm_to_cm(cb_dia),
-                    mm_to_cm(cb_depth),
-                )
-            else:
-                assert depth_val is not None
-                feature = _call_distance_hole(
-                    hole_feats.AddCBoreByDistanceExtent,
-                    (
+
+    def _create_once(cur_dir_label: str, cur_dir_code: int) -> tuple[Any, str, str, str]:
+        with inventor_transaction(app, part_doc, f"Create Counterbore Hole ({name})"):
+            placement, sk_name, plane_label = _create_sketch_hole_placement(
+                app, part_doc, comp_def, pts, plane=plane, face_spec=face_spec
+            )
+            try:
+                if is_through:
+                    feat = hole_feats.AddCBoreByThroughAllExtent(
                         placement,
                         mm_to_cm(dia),
-                        mm_to_cm(depth_val),
-                        dir_code,
+                        cur_dir_code,
                         mm_to_cm(cb_dia),
                         mm_to_cm(cb_depth),
-                    ),
-                    flat_bottom=bool(flat_bottom),
-                    bottom_tip_angle_deg=bottom_tip_angle_deg,
+                    )
+                else:
+                    assert depth_val is not None
+                    feat = _call_distance_hole(
+                        hole_feats.AddCBoreByDistanceExtent,
+                        (
+                            placement,
+                            mm_to_cm(dia),
+                            mm_to_cm(depth_val),
+                            cur_dir_code,
+                            mm_to_cm(cb_dia),
+                            mm_to_cm(cb_depth),
+                        ),
+                        flat_bottom=bool(flat_bottom),
+                        bottom_tip_angle_deg=bottom_tip_angle_deg,
+                    )
+            except Exception as exc:
+                raise HoleFeatureCreationError(
+                    name,
+                    {
+                        "operation": "HoleFeatures.AddCBore",
+                        "plane": plane_label,
+                        "sketch_name": sk_name,
+                        "centers_mm": [list(p) for p in pts],
+                        "hole_diameter_mm": dia,
+                        "counterbore_diameter_mm": cb_dia,
+                        "counterbore_depth_mm": cb_depth,
+                        "depth_mm": depth_val,
+                        "direction": cur_dir_label,
+                        "error": str(exc),
+                    },
+                ) from exc
+            if feat is None:
+                raise HoleFeatureCreationError(
+                    name, {"operation": "HoleFeatures.AddCBore", "error": "COM method returned None"}
                 )
-        except Exception as exc:
-            raise HoleFeatureCreationError(
-                name,
-                {
-                    "operation": "HoleFeatures.AddCBore",
-                    "plane": plane_label,
-                    "sketch_name": sk_name,
-                    "centers_mm": [list(p) for p in pts],
-                    "hole_diameter_mm": dia,
-                    "counterbore_diameter_mm": cb_dia,
-                    "counterbore_depth_mm": cb_depth,
-                    "depth_mm": depth_val,
-                    "error": str(exc),
-                },
-            ) from exc
-        if feature is None:
-            raise HoleFeatureCreationError(
-                name, {"operation": "HoleFeatures.AddCBore", "error": "COM method returned None"}
-            )
-        actual_name = _set_feature_name(feature, name)
+            act_name = _set_feature_name(feat, name)
+        return feat, act_name, sk_name, plane_label
 
-    verification = update_and_verify_part(part_doc, feature)
+    (
+        feature,
+        verification,
+        eff_dir_label,
+        actual_name,
+        sk_name,
+        plane_label,
+        auto_flipped,
+    ) = _execute_hole_with_auto_flip(
+        app,
+        part_doc,
+        plane=plane,
+        face_spec=face_spec,
+        dir_label=dir_label,
+        dir_code=dir_code,
+        attempt_fn=_create_once,
+    )
     evidence = HoleFeatureEvidence(
         feature_kind="counterbore",
         centers_mm=pts,
@@ -615,13 +773,14 @@ def create_counterbore_hole(
         depth_mm=depth_val,
         through=is_through,
         plane=plane_label,
-        direction=dir_label,
+        direction=eff_dir_label,
         feature_names=(actual_name,),
         sketch_name=sk_name,
         counterbore_diameter_mm=cb_dia,
         counterbore_depth_mm=cb_depth,
         flat_bottom=None if is_through else bool(flat_bottom),
         bottom_tip_angle_deg=None if (is_through or flat_bottom) else float(bottom_tip_angle_deg),
+        direction_auto_flipped=auto_flipped,
     )
     verification["feature_created"] = True
     verification["feature_evidence"] = evidence.to_dict()
@@ -669,56 +828,76 @@ def create_countersink_hole(
         depth_val = None
 
     hole_feats = comp_def.Features.HoleFeatures
-    with inventor_transaction(app, part_doc, f"Create Countersink Hole ({name})"):
-        placement, sk_name, plane_label = _create_sketch_hole_placement(
-            app, part_doc, comp_def, pts, plane=plane, face_spec=face_spec
-        )
-        try:
-            if is_through:
-                feature = hole_feats.AddCSinkByThroughAllExtent(
-                    placement,
-                    mm_to_cm(dia),
-                    dir_code,
-                    mm_to_cm(cs_dia),
-                    deg_to_rad(angle),
-                )
-            else:
-                assert depth_val is not None
-                feature = _call_distance_hole(
-                    hole_feats.AddCSinkByDistanceExtent,
-                    (
+
+    def _create_once(cur_dir_label: str, cur_dir_code: int) -> tuple[Any, str, str, str]:
+        with inventor_transaction(app, part_doc, f"Create Countersink Hole ({name})"):
+            placement, sk_name, plane_label = _create_sketch_hole_placement(
+                app, part_doc, comp_def, pts, plane=plane, face_spec=face_spec
+            )
+            try:
+                if is_through:
+                    feat = hole_feats.AddCSinkByThroughAllExtent(
                         placement,
                         mm_to_cm(dia),
-                        mm_to_cm(depth_val),
-                        dir_code,
+                        cur_dir_code,
                         mm_to_cm(cs_dia),
                         deg_to_rad(angle),
-                    ),
-                    flat_bottom=bool(flat_bottom),
-                    bottom_tip_angle_deg=bottom_tip_angle_deg,
+                    )
+                else:
+                    assert depth_val is not None
+                    feat = _call_distance_hole(
+                        hole_feats.AddCSinkByDistanceExtent,
+                        (
+                            placement,
+                            mm_to_cm(dia),
+                            mm_to_cm(depth_val),
+                            cur_dir_code,
+                            mm_to_cm(cs_dia),
+                            deg_to_rad(angle),
+                        ),
+                        flat_bottom=bool(flat_bottom),
+                        bottom_tip_angle_deg=bottom_tip_angle_deg,
+                    )
+            except Exception as exc:
+                raise HoleFeatureCreationError(
+                    name,
+                    {
+                        "operation": "HoleFeatures.AddCSink",
+                        "plane": plane_label,
+                        "sketch_name": sk_name,
+                        "centers_mm": [list(p) for p in pts],
+                        "hole_diameter_mm": dia,
+                        "countersink_diameter_mm": cs_dia,
+                        "included_angle_deg": angle,
+                        "depth_mm": depth_val,
+                        "direction": cur_dir_label,
+                        "error": str(exc),
+                    },
+                ) from exc
+            if feat is None:
+                raise HoleFeatureCreationError(
+                    name, {"operation": "HoleFeatures.AddCSink", "error": "COM method returned None"}
                 )
-        except Exception as exc:
-            raise HoleFeatureCreationError(
-                name,
-                {
-                    "operation": "HoleFeatures.AddCSink",
-                    "plane": plane_label,
-                    "sketch_name": sk_name,
-                    "centers_mm": [list(p) for p in pts],
-                    "hole_diameter_mm": dia,
-                    "countersink_diameter_mm": cs_dia,
-                    "included_angle_deg": angle,
-                    "depth_mm": depth_val,
-                    "error": str(exc),
-                },
-            ) from exc
-        if feature is None:
-            raise HoleFeatureCreationError(
-                name, {"operation": "HoleFeatures.AddCSink", "error": "COM method returned None"}
-            )
-        actual_name = _set_feature_name(feature, name)
+            act_name = _set_feature_name(feat, name)
+        return feat, act_name, sk_name, plane_label
 
-    verification = update_and_verify_part(part_doc, feature)
+    (
+        feature,
+        verification,
+        eff_dir_label,
+        actual_name,
+        sk_name,
+        plane_label,
+        auto_flipped,
+    ) = _execute_hole_with_auto_flip(
+        app,
+        part_doc,
+        plane=plane,
+        face_spec=face_spec,
+        dir_label=dir_label,
+        dir_code=dir_code,
+        attempt_fn=_create_once,
+    )
     evidence = HoleFeatureEvidence(
         feature_kind="countersink",
         centers_mm=pts,
@@ -726,13 +905,14 @@ def create_countersink_hole(
         depth_mm=depth_val,
         through=is_through,
         plane=plane_label,
-        direction=dir_label,
+        direction=eff_dir_label,
         feature_names=(actual_name,),
         sketch_name=sk_name,
         countersink_diameter_mm=cs_dia,
         countersink_angle_deg=angle,
         flat_bottom=None if is_through else bool(flat_bottom),
         bottom_tip_angle_deg=None if (is_through or flat_bottom) else float(bottom_tip_angle_deg),
+        direction_auto_flipped=auto_flipped,
     )
     verification["feature_created"] = True
     verification["feature_evidence"] = evidence.to_dict()
@@ -778,55 +958,75 @@ def create_spotface_hole(
         depth_val = None
 
     hole_feats = comp_def.Features.HoleFeatures
-    with inventor_transaction(app, part_doc, f"Create Spotface Hole ({name})"):
-        placement, sk_name, plane_label = _create_sketch_hole_placement(
-            app, part_doc, comp_def, pts, plane=plane, face_spec=face_spec
-        )
-        try:
-            if is_through:
-                feature = hole_feats.AddSpotFaceByThroughAllExtent(
-                    placement,
-                    mm_to_cm(dia),
-                    dir_code,
-                    mm_to_cm(sf_dia),
-                    mm_to_cm(sf_depth),
-                )
-            else:
-                assert depth_val is not None
-                feature = _call_distance_hole(
-                    hole_feats.AddSpotFaceByDistanceExtent,
-                    (
+
+    def _create_once(cur_dir_label: str, cur_dir_code: int) -> tuple[Any, str, str, str]:
+        with inventor_transaction(app, part_doc, f"Create Spotface Hole ({name})"):
+            placement, sk_name, plane_label = _create_sketch_hole_placement(
+                app, part_doc, comp_def, pts, plane=plane, face_spec=face_spec
+            )
+            try:
+                if is_through:
+                    feat = hole_feats.AddSpotFaceByThroughAllExtent(
                         placement,
                         mm_to_cm(dia),
-                        mm_to_cm(depth_val),
-                        dir_code,
+                        cur_dir_code,
                         mm_to_cm(sf_dia),
                         mm_to_cm(sf_depth),
-                    ),
-                    flat_bottom=bool(flat_bottom),
-                    bottom_tip_angle_deg=bottom_tip_angle_deg,
+                    )
+                else:
+                    assert depth_val is not None
+                    feat = _call_distance_hole(
+                        hole_feats.AddSpotFaceByDistanceExtent,
+                        (
+                            placement,
+                            mm_to_cm(dia),
+                            mm_to_cm(depth_val),
+                            cur_dir_code,
+                            mm_to_cm(sf_dia),
+                            mm_to_cm(sf_depth),
+                        ),
+                        flat_bottom=bool(flat_bottom),
+                        bottom_tip_angle_deg=bottom_tip_angle_deg,
+                    )
+            except Exception as exc:
+                raise HoleFeatureCreationError(
+                    name,
+                    {
+                        "operation": "HoleFeatures.AddSpotFace",
+                        "plane": plane_label,
+                        "sketch_name": sk_name,
+                        "centers_mm": [list(p) for p in pts],
+                        "hole_diameter_mm": dia,
+                        "spotface_diameter_mm": sf_dia,
+                        "spotface_depth_mm": sf_depth,
+                        "direction": cur_dir_label,
+                        "error": str(exc),
+                    },
+                ) from exc
+            if feat is None:
+                raise HoleFeatureCreationError(
+                    name, {"operation": "HoleFeatures.AddSpotFace", "error": "COM method returned None"}
                 )
-        except Exception as exc:
-            raise HoleFeatureCreationError(
-                name,
-                {
-                    "operation": "HoleFeatures.AddSpotFace",
-                    "plane": plane_label,
-                    "sketch_name": sk_name,
-                    "centers_mm": [list(p) for p in pts],
-                    "hole_diameter_mm": dia,
-                    "spotface_diameter_mm": sf_dia,
-                    "spotface_depth_mm": sf_depth,
-                    "error": str(exc),
-                },
-            ) from exc
-        if feature is None:
-            raise HoleFeatureCreationError(
-                name, {"operation": "HoleFeatures.AddSpotFace", "error": "COM method returned None"}
-            )
-        actual_name = _set_feature_name(feature, name)
+            act_name = _set_feature_name(feat, name)
+        return feat, act_name, sk_name, plane_label
 
-    verification = update_and_verify_part(part_doc, feature)
+    (
+        feature,
+        verification,
+        eff_dir_label,
+        actual_name,
+        sk_name,
+        plane_label,
+        auto_flipped,
+    ) = _execute_hole_with_auto_flip(
+        app,
+        part_doc,
+        plane=plane,
+        face_spec=face_spec,
+        dir_label=dir_label,
+        dir_code=dir_code,
+        attempt_fn=_create_once,
+    )
     evidence = HoleFeatureEvidence(
         feature_kind="spotface",
         centers_mm=pts,
@@ -834,13 +1034,14 @@ def create_spotface_hole(
         depth_mm=depth_val,
         through=is_through,
         plane=plane_label,
-        direction=dir_label,
+        direction=eff_dir_label,
         feature_names=(actual_name,),
         sketch_name=sk_name,
         spotface_diameter_mm=sf_dia,
         spotface_depth_mm=sf_depth,
         flat_bottom=None if is_through else bool(flat_bottom),
         bottom_tip_angle_deg=None if (is_through or flat_bottom) else float(bottom_tip_angle_deg),
+        direction_auto_flipped=auto_flipped,
     )
     verification["feature_created"] = True
     verification["feature_evidence"] = evidence.to_dict()
@@ -944,126 +1145,155 @@ def create_tapped_hole(
     hole_feats = comp_def.Features.HoleFeatures
     feature_label = name or f"Tap_{designation.replace('.', '_')}"
 
-    with inventor_transaction(app, part_doc, f"Create ISO Tapped Hole ({designation})"):
-        placement, sk_name, plane_label = _create_sketch_hole_placement(
-            app, part_doc, comp_def, pts, plane=plane, face_spec=face_spec
-        )
-        try:
-            if use_full_tap:
-                tap_info = hole_feats.CreateTapInfo(
-                    bool(right_handed),
-                    resolved_thread_type,
-                    designation,
-                    resolved_class,
-                    True,
-                )
-            else:
-                assert tap_depth_val is not None
-                tap_info = hole_feats.CreateTapInfo(
-                    bool(right_handed),
-                    resolved_thread_type,
-                    designation,
-                    resolved_class,
-                    False,
-                    mm_to_cm(tap_depth_val),
-                )
-        except Exception as exc:
-            raise HoleFeatureCreationError(
-                feature_label,
-                {
-                    "operation": "HoleFeatures.CreateTapInfo",
-                    "thread_type": resolved_thread_type,
-                    "thread_designation": designation,
-                    "thread_class": resolved_class,
-                    "right_handed": bool(right_handed),
-                    "full_tap_depth": use_full_tap,
-                    "thread_depth_mm": tap_depth_val,
-                    "tap_drill_mm": tap_drill_mm,
-                    "fallback_hint": (
-                        "Verify Inventor's Design Data Thread.xls contains thread_type="
-                        f"'{resolved_thread_type}' and designation='{designation}', or fall back "
-                        f"to a pilot drilled hole at tap_drill_mm={tap_drill_mm} mm."
-                    ),
-                    "error": str(exc),
-                },
-            ) from exc
+    def _create_once(cur_dir_label: str, cur_dir_code: int) -> tuple[Any, str, str, str]:
+        with inventor_transaction(app, part_doc, f"Create ISO Tapped Hole ({designation})"):
+            placement, sk_name, plane_label = _create_sketch_hole_placement(
+                app, part_doc, comp_def, pts, plane=plane, face_spec=face_spec
+            )
+            try:
+                if use_full_tap:
+                    tap_info = hole_feats.CreateTapInfo(
+                        bool(right_handed),
+                        resolved_thread_type,
+                        designation,
+                        resolved_class,
+                        True,
+                    )
+                else:
+                    assert tap_depth_val is not None
+                    tap_info = hole_feats.CreateTapInfo(
+                        bool(right_handed),
+                        resolved_thread_type,
+                        designation,
+                        resolved_class,
+                        False,
+                        mm_to_cm(tap_depth_val),
+                    )
+            except Exception as exc:
+                raise HoleFeatureCreationError(
+                    feature_label,
+                    {
+                        "operation": "HoleFeatures.CreateTapInfo",
+                        "thread_type": resolved_thread_type,
+                        "thread_designation": designation,
+                        "thread_class": resolved_class,
+                        "right_handed": bool(right_handed),
+                        "full_tap_depth": use_full_tap,
+                        "thread_depth_mm": tap_depth_val,
+                        "tap_drill_mm": tap_drill_mm,
+                        "fallback_hint": (
+                            "Verify Inventor's Design Data Thread.xls contains thread_type="
+                            f"'{resolved_thread_type}' and designation='{designation}', or fall back "
+                            f"to a pilot drilled hole at tap_drill_mm={tap_drill_mm} mm."
+                        ),
+                        "error": str(exc),
+                    },
+                ) from exc
 
-        try:
-            if head_key == "drilled":
-                if is_through:
-                    feature = hole_feats.AddDrilledByThroughAllExtent(placement, tap_info, dir_code)
-                else:
-                    assert depth_val is not None
-                    feature = _call_distance_hole(
-                        hole_feats.AddDrilledByDistanceExtent,
-                        (placement, tap_info, mm_to_cm(depth_val), dir_code),
-                        flat_bottom=bool(flat_bottom),
-                        bottom_tip_angle_deg=bottom_tip_angle_deg,
-                    )
-            elif head_key == "counterbore":
-                assert cb_dia is not None and cb_depth is not None
-                if is_through:
-                    feature = hole_feats.AddCBoreByThroughAllExtent(
-                        placement, tap_info, dir_code, mm_to_cm(cb_dia), mm_to_cm(cb_depth)
-                    )
-                else:
-                    assert depth_val is not None
-                    feature = _call_distance_hole(
-                        hole_feats.AddCBoreByDistanceExtent,
-                        (
+            try:
+                if head_key == "drilled":
+                    if is_through:
+                        feat = hole_feats.AddDrilledByThroughAllExtent(
+                            placement, tap_info, cur_dir_code
+                        )
+                    else:
+                        assert depth_val is not None
+                        feat = _call_distance_hole(
+                            hole_feats.AddDrilledByDistanceExtent,
+                            (placement, tap_info, mm_to_cm(depth_val), cur_dir_code),
+                            flat_bottom=bool(flat_bottom),
+                            bottom_tip_angle_deg=bottom_tip_angle_deg,
+                        )
+                elif head_key == "counterbore":
+                    assert cb_dia is not None and cb_depth is not None
+                    if is_through:
+                        feat = hole_feats.AddCBoreByThroughAllExtent(
                             placement,
                             tap_info,
-                            mm_to_cm(depth_val),
-                            dir_code,
+                            cur_dir_code,
                             mm_to_cm(cb_dia),
                             mm_to_cm(cb_depth),
-                        ),
-                        flat_bottom=bool(flat_bottom),
-                        bottom_tip_angle_deg=bottom_tip_angle_deg,
-                    )
-            else:
-                assert cs_dia is not None and cs_ang is not None
-                if is_through:
-                    feature = hole_feats.AddCSinkByThroughAllExtent(
-                        placement, tap_info, dir_code, mm_to_cm(cs_dia), deg_to_rad(cs_ang)
-                    )
+                        )
+                    else:
+                        assert depth_val is not None
+                        feat = _call_distance_hole(
+                            hole_feats.AddCBoreByDistanceExtent,
+                            (
+                                placement,
+                                tap_info,
+                                mm_to_cm(depth_val),
+                                cur_dir_code,
+                                mm_to_cm(cb_dia),
+                                mm_to_cm(cb_depth),
+                            ),
+                            flat_bottom=bool(flat_bottom),
+                            bottom_tip_angle_deg=bottom_tip_angle_deg,
+                        )
                 else:
-                    assert depth_val is not None
-                    feature = _call_distance_hole(
-                        hole_feats.AddCSinkByDistanceExtent,
-                        (
+                    assert cs_dia is not None and cs_ang is not None
+                    if is_through:
+                        feat = hole_feats.AddCSinkByThroughAllExtent(
                             placement,
                             tap_info,
-                            mm_to_cm(depth_val),
-                            dir_code,
+                            cur_dir_code,
                             mm_to_cm(cs_dia),
                             deg_to_rad(cs_ang),
-                        ),
-                        flat_bottom=bool(flat_bottom),
-                        bottom_tip_angle_deg=bottom_tip_angle_deg,
-                    )
-        except Exception as exc:
-            raise HoleFeatureCreationError(
-                feature_label,
-                {
-                    "operation": f"HoleFeatures.AddTapped({head_key})",
-                    "plane": plane_label,
-                    "sketch_name": sk_name,
-                    "thread_designation": designation,
-                    "depth_mm": depth_val,
-                    "thread_depth_mm": tap_depth_val,
-                    "error": str(exc),
-                },
-            ) from exc
+                        )
+                    else:
+                        assert depth_val is not None
+                        feat = _call_distance_hole(
+                            hole_feats.AddCSinkByDistanceExtent,
+                            (
+                                placement,
+                                tap_info,
+                                mm_to_cm(depth_val),
+                                cur_dir_code,
+                                mm_to_cm(cs_dia),
+                                deg_to_rad(cs_ang),
+                            ),
+                            flat_bottom=bool(flat_bottom),
+                            bottom_tip_angle_deg=bottom_tip_angle_deg,
+                        )
+            except Exception as exc:
+                raise HoleFeatureCreationError(
+                    feature_label,
+                    {
+                        "operation": f"HoleFeatures.AddTapped({head_key})",
+                        "plane": plane_label,
+                        "sketch_name": sk_name,
+                        "thread_designation": designation,
+                        "depth_mm": depth_val,
+                        "thread_depth_mm": tap_depth_val,
+                        "direction": cur_dir_label,
+                        "error": str(exc),
+                    },
+                ) from exc
 
-        if feature is None:
-            raise HoleFeatureCreationError(
-                feature_label,
-                {"operation": "HoleFeatures.AddTapped", "error": "COM method returned None"},
-            )
-        actual_name = _set_feature_name(feature, feature_label)
+            if feat is None:
+                raise HoleFeatureCreationError(
+                    feature_label,
+                    {"operation": "HoleFeatures.AddTapped", "error": "COM method returned None"},
+                )
+            act_name = _set_feature_name(feat, feature_label)
+        return feat, act_name, sk_name, plane_label
 
-    verification = update_and_verify_part(part_doc, feature)
+    (
+        feature,
+        verification,
+        eff_dir_label,
+        actual_name,
+        sk_name,
+        plane_label,
+        auto_flipped,
+    ) = _execute_hole_with_auto_flip(
+        app,
+        part_doc,
+        plane=plane,
+        face_spec=face_spec,
+        dir_label=dir_label,
+        dir_code=dir_code,
+        attempt_fn=_create_once,
+    )
     evidence = HoleFeatureEvidence(
         feature_kind="tapped",
         centers_mm=pts,
@@ -1071,7 +1301,7 @@ def create_tapped_hole(
         depth_mm=depth_val,
         through=is_through,
         plane=plane_label,
-        direction=dir_label,
+        direction=eff_dir_label,
         feature_names=(actual_name,),
         sketch_name=sk_name,
         counterbore_diameter_mm=cb_dia,
@@ -1088,6 +1318,7 @@ def create_tapped_hole(
         full_tap_depth=use_full_tap,
         thread_depth_mm=tap_depth_val,
         tap_drill_mm=tap_drill_mm,
+        direction_auto_flipped=auto_flipped,
     )
     verification["feature_created"] = True
     verification["feature_evidence"] = evidence.to_dict()
