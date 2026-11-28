@@ -128,15 +128,40 @@ Completed and unit-tested with 100% TypeLib-verified COM signatures and enums (`
 
 ---
 
-## 7. Planned CAD-Specific Ports (Remaining Phases 1B, 2, and 3)
+## 7. Phase 1B-2b (Completed — ALL of Phase 1B 100% Complete: Export, Visual Review & Spec Builder)
 
-### Phase 1B (Remaining): Export, Visual Review, and Spec Builder
+Completed and unit-tested with 100% TypeLib-verified COM signatures (`{D98A091D-3A0F-4C3E-B36E-61F62068D488}`) and Inventor 2021 `*.addin`-manifest-verified Translator CLSIDs:
 
-| Source SolidWorks Module | Planned Inventor Module | Key Inventor API Mechanics |
+| Source SolidWorks Module | Completed Inventor Module | Porting & Inventor 2021-2027 COM TypeLib / Translator Nuances |
 | :--- | :--- | :--- |
-| `scripts/sw_export.py` | `scripts/inv_export.py` | Translator Add-ins (`STEP_TRANSLATOR_CLSID`, `PDF_TRANSLATOR_CLSID`), STL/OBJ/DWG export strictly into `CAD-Workspace\Inventor`. |
-| `scripts/sw_review.py` | `scripts/inv_review.py` | `doc.Update2(True)` health check, `ActiveView.Camera` standard orientations (`Iso/Front/Top/Right`), `SaveAsBitmap` PNG pack, and `*_review_report.json` with `inventor_brep` evidence. |
-| `scripts/build_from_spec.py` | `scripts/inv_build_from_spec.py` | Idempotent `design_spec.py` -> Inventor `.ipt` builder with automatic `compare_verification()`. |
+| `scripts/sw_enums` / `swconst` | `scripts/inv_enums.py` | Verified and added `DisplayModeEnum` (`8706..8716`), full `ViewOrientationTypeEnum` (`10753..10773`), `STEPApplicationProtocolEnum` (`AP203=2`, `AP214=3`, `AP242=5`), `STLExportUnitsEnum` (`kSTLUnitsMillimeter=5`), `STLResolutionEnum` (`0..4`), `STLOutputFileTypeEnum` (`Binary=0`, `ASCII=1`), `ObjectTypeEnum` entries (`kViewObject=50332672`, `kCameraObject=50345472`, `kTranslatorAddInObject=50343936`), and all 11 manifest-verified Translator Add-in CLSIDs (`STEP`, `STL`, `IGES`, `SAT`, `OBJ`, `PDF`, `DWG`, `DXF`, `PARASOLID_TEXT`, `PARASOLID_BINARY`, `JT`). |
+| `scripts/sw_export.py` | `scripts/inv_export.py` | Safe native `.ipt`/`.iam`/`.idw`/`.dwg` `save_document` / `save_document_as` + generic `export_via_translator` (`TranslatorAddIn.HasSaveCopyAsOptions(SourceObject, Context, DefaultOptions)` -> `SaveCopyAs(SourceObject, Context, Options, TargetData)` with `TranslationContext.Type = kFileBrowseIOMechanism (13059)`, `NameValueMap`, `DataMedium`) wrapped in `silent_operation(app)`. Dedicated helpers for STEP (`AP214=3` default, `AP203`, `AP242`, metadata), STL (explicit `ExportUnits=5` mm, binary/ASCII, fine/medium/coarse resolution), IGES, SAT, OBJ, Parasolid (`.x_t`/`.x_b`), PDF (preserving 2:1 ISO/TCVN line weights), DXF (Translator + SheetMetal `FlatPattern.DataIO`), DWG, JT, unified `export_model`, and `batch_export_formats` (collision guard, `was_open` preservation, `overwrite=False` default). Enforces `ensure_inside_cad_workspace()` + non-empty file + `produced_this_run` + SHA-256 verification on EVERY output path, emitting structured `capability_gap` when a translator add-in is absent. |
+| `scripts/sw_review.py` | `scripts/inv_review.py` | Full model health & geometry audit combining `doc.Update2(True)`, feature tree `HealthStatus` (healthy/suppressed/warning/faulty/unknown) + `_SickNodesCount`/`_ComatoseNodesCount`, `inv_sketch_quality.inspect_model_sketches()`, `inv_measure.measure_part()` / `inspect_interference()`, and `inv_document_data.read_all_properties()`. Deterministic multi-angle PNG capture via `ActiveView.Camera` (`ViewOrientationType`, `Fit()`, `ApplyWithoutTransition()`) + `ActiveView.SaveAsBitmap(FullFileName, Width, Height)` with pure-Python PNG IHDR/IDAT pixel inspection (blank/resolution checks) + BMP parity. Emits `*_review_report.json` and `*_review_summary.md` aligned with `scripts/core/verification.py` (`pass`/`warn`/`fail`/`blocked`), embeds DFM-ready `inventor_brep` B-Rep evidence directly consumable by `scripts/dfm_review.py`, and ports `review_drawing_layout` + `inspect_pdf_text_layout` for Phase 2 readiness. |
+| `scripts/build_from_spec.py` | `scripts/inv_build_from_spec.py` | Idempotent declarative `.ipt` builder accepting a `design_spec.py` dict or JSON path with `dry_run=True` COM-free plan preview, hole pattern expansion (`circular`/`linear`), pre-cut base-bounds validation, native `inv_part` + `inv_hole_features` + `inv_document_data` (TCVN metadata: `DrawingNo`, `Title`, `Material`, `GeneralTolerance`, `SurfaceRoughness`, etc.) + `inv_appearance`, automatic `inv_measure.measure_part()` + `design_spec.compare_verification()` + `validate_hole_positions()`, workspace-confined `.ipt` + STEP/multi-format export, and automatic `inv_review.run_review()` visual verification loop. |
+
+### Verified Inventor 2021 (Major 25) TypeLib & Translator Manifest Findings
+- **Translator Add-in CLSIDs** (verified from `C:\Program Files\Autodesk\Inventor 2021\Bin\*.addin`):
+  - STEP: `{90AF7F40-0C01-11D5-8E83-0010B541CD80}`
+  - STL Export: `{533E9A98-FC3B-11D4-8E7E-0010B541CD80}`
+  - IGES: `{90AF7F44-0C01-11D5-8E83-0010B541CD80}`
+  - SAT: `{89162634-02B6-11D5-8E80-0010B541CD80}`
+  - OBJ Export: `{F539FB09-FC01-4260-A429-1818B14D6BAC}`
+  - PDF: `{0AC6FD96-2F4D-42CE-8BE0-8AEA580399E4}`
+  - DWG: `{C24E3AC2-122E-11D5-8E91-0010B541CD80}`
+  - DXF: `{C24E3AC4-122E-11D5-8E91-0010B541CD80}`
+  - Parasolid Text / Binary: `{8F9D3571-3CB8-42F7-8AFF-2DB2779C8465}` / `{A8F8F8E5-BBAB-4F74-8B1B-AC011251F8AC}`
+  - JT: `{16625A0E-F58C-4488-A969-E7EC4F99CACD}`
+- **Verified COM Signatures**:
+  - `TranslatorAddIn.HasSaveCopyAsOptions(SourceObject, Context, DefaultOptions)` -> `bool`
+  - `TranslatorAddIn.SaveCopyAs(SourceObject, Context, Options, TargetData)`
+  - `View.Camera.ViewOrientationType` (read/write `ViewOrientationTypeEnum`), `Camera.Fit()`, `Camera.ApplyWithoutTransition()`, `View.SaveAsBitmap(FullFileName, Width, Height)`
+  - `Document.Save()`, `Document.Save2(SaveDependents, DocumentsToSave)`, `Document.SaveAs(FileName, SaveCopyAs)`, `Document.Update2(AcceptErrorsAndContinue)`, `Document.SelectSet.Clear()`
+
+---
+
+## 8. Planned CAD-Specific Ports (Remaining Phases 2 and 3)
+
+> **Phase 1B Status:** **100% Completed** (all 11 3D modeling, metrology, metadata, appearance, export, visual review, and spec-builder modules implemented, MCP-wired, and unit-tested).
 
 ### Phase 2: 2D Engineering Drawings, GD&T, and Tolerance Extraction
 

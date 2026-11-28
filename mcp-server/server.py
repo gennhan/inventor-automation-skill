@@ -14,6 +14,7 @@ Governance (controlled via INV_MCP_APPROVAL):
 
 from __future__ import annotations
 
+import base64
 import os
 import sys
 from datetime import datetime
@@ -115,6 +116,24 @@ from inv_appearance import (  # noqa: E402
     list_asset_libraries,
     set_appearance,
     set_material,
+)
+from design_spec import load_design_spec, validate_design_spec  # noqa: E402
+from inv_export import (  # noqa: E402
+    batch_export_formats,
+    export_model,
+    export_step,
+    export_stl,
+    save_document,
+    save_document_as,
+)
+from inv_review import (  # noqa: E402
+    capture_review_views,
+    capture_view_png,
+    run_review,
+)
+from inv_build_from_spec import (  # noqa: E402
+    build_from_spec,
+    plan_build_from_spec,
 )
 
 
@@ -250,6 +269,10 @@ def inv_capture_view_png(
     output_path: str = "",
     width: int = 1280,
     height: int = 720,
+    view_name: str | None = None,
+    fit: bool = True,
+    clear_selection: bool = True,
+    display_mode: str | None = None,
 ) -> dict[str, Any]:
     """Capture the active Inventor viewport to a PNG strictly inside CAD-Workspace\\Inventor."""
     width_int = int(width)
@@ -271,12 +294,13 @@ def inv_capture_view_png(
                 "error": f"output_path must end with '.png'; got '{output_path}'.",
             }
 
+    ws_root = default_workspace_root()
     try:
-        resolved = _resolve_workspace_output(candidate)
+        resolved = ensure_inside_cad_workspace(candidate, workspace_root=ws_root)
     except ValueError as exc:
         return {
             "ok": False,
-            "cad_workspace_root": str(default_workspace_root()),
+            "cad_workspace_root": str(ws_root),
             "error": str(exc),
         }
 
@@ -292,15 +316,23 @@ def inv_capture_view_png(
             "error": "No ActiveView is open in Autodesk Inventor to capture.",
         }
 
-    resolved.parent.mkdir(parents=True, exist_ok=True)
-    active_view.SaveAsBitmap(str(resolved), width_int, height_int)
-
-    return {
-        "ok": True,
-        "output_path": str(resolved),
-        "width": width_int,
-        "height": height_int,
-    }
+    try:
+        result = capture_view_png(
+            app,
+            resolved,
+            view_name=view_name,
+            width=width_int,
+            height=height_int,
+            fit=fit,
+            clear_selection=clear_selection,
+            display_mode=display_mode,
+            workspace_root=ws_root,
+        )
+        result["width"] = result.get("width") or width_int
+        result["height"] = result.get("height") or height_int
+        return result
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
 
 
 # ---------------------------------------------------------------------------
@@ -1669,6 +1701,368 @@ def inv_get_appearance(
 
 
 # ---------------------------------------------------------------------------
+# Phase 1B-2b Export, Visual Review, Spec-Driven Builder & Artifact Reader Tools
+# ---------------------------------------------------------------------------
+
+
+def inv_save_document(
+    output_path: str | None = None,
+    save_copy_as: bool = False,
+    save_dependents: bool = False,
+    overwrite: bool = True,
+) -> dict[str, Any]:
+    """Save the active Autodesk Inventor document (or Save As) strictly inside CAD-Workspace\\Inventor."""
+    ws_root = default_workspace_root()
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = _require_active_document(app)
+        if output_path is not None and str(output_path).strip():
+            return save_document_as(
+                app,
+                output_path.strip(),
+                doc=doc,
+                save_copy_as=save_copy_as,
+                overwrite=overwrite,
+                workspace_root=ws_root,
+            )
+        return save_document(
+            app,
+            doc=doc,
+            save_dependents=save_dependents,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, "success": False, **classify_session_error(exc)}
+
+
+def inv_export_model(
+    output_path: str | None = None,
+    formats: list[str] | None = None,
+    output_dir: str | None = None,
+    basename: str | None = None,
+    step_protocol: str = "AP214",
+    step_author: str = "",
+    step_organization: str = "",
+    step_description: str = "",
+    stl_units: str = "mm",
+    stl_resolution: str = "fine",
+    stl_binary: bool = True,
+    pdf_all_black: bool = False,
+    pdf_vector_resolution: int = 400,
+    overwrite: bool = True,
+) -> dict[str, Any]:
+    """Export the active Inventor document to single or multiple CAD formats inside CAD-Workspace\\Inventor."""
+    ws_root = default_workspace_root()
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = _require_active_document(app)
+        return export_model(
+            app,
+            doc,
+            output_path=output_path,
+            formats=formats,
+            output_dir=output_dir,
+            basename=basename,
+            step_protocol=step_protocol,
+            step_author=step_author,
+            step_organization=step_organization,
+            step_description=step_description,
+            stl_units=stl_units,
+            stl_resolution=stl_resolution,
+            stl_binary=stl_binary,
+            pdf_all_black=pdf_all_black,
+            pdf_vector_resolution=pdf_vector_resolution,
+            overwrite=overwrite,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, "success": False, **classify_session_error(exc)}
+
+
+def inv_export_step(
+    output_path: str,
+    protocol: str = "AP214",
+    author: str = "",
+    organization: str = "",
+    description: str = "",
+    include_sketches: bool = False,
+    overwrite: bool = True,
+) -> dict[str, Any]:
+    """Export the active Inventor document to STEP (AP214 default) strictly inside CAD-Workspace\\Inventor."""
+    ws_root = default_workspace_root()
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = _require_active_document(app)
+        return export_step(
+            app,
+            doc,
+            output_path,
+            protocol=protocol,
+            author=author,
+            organization=organization,
+            description=description,
+            include_sketches=include_sketches,
+            overwrite=overwrite,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, "success": False, **classify_session_error(exc)}
+
+
+def inv_export_stl(
+    output_path: str,
+    units: str = "mm",
+    resolution: str = "fine",
+    binary: bool = True,
+    export_file_structure: str = "one_file",
+    overwrite: bool = True,
+) -> dict[str, Any]:
+    """Export the active Inventor document to STL (mm units) strictly inside CAD-Workspace\\Inventor."""
+    ws_root = default_workspace_root()
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = _require_active_document(app)
+        return export_stl(
+            app,
+            doc,
+            output_path,
+            units=units,
+            resolution=resolution,
+            binary=binary,
+            export_file_structure=export_file_structure,
+            overwrite=overwrite,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, "success": False, **classify_session_error(exc)}
+
+
+def inv_batch_export_files(
+    file_paths: list[str],
+    output_dir: str,
+    formats: list[str] | None = None,
+    overwrite: bool = False,
+    close_documents: bool = True,
+    step_protocol: str = "AP214",
+    stl_units: str = "mm",
+    stl_resolution: str = "fine",
+    stl_binary: bool = True,
+) -> dict[str, Any]:
+    """Batch-export multiple Inventor files into multiple formats strictly inside CAD-Workspace\\Inventor."""
+    ws_root = default_workspace_root()
+    try:
+        app = connect_inventor(allow_launch=False)
+        return batch_export_formats(
+            app,
+            file_paths,
+            output_dir,
+            formats=formats or [".step"],
+            overwrite=overwrite,
+            close_documents=close_documents,
+            step_protocol=step_protocol,
+            stl_units=stl_units,
+            stl_resolution=stl_resolution,
+            stl_binary=stl_binary,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, "success": False, **classify_session_error(exc)}
+
+
+def inv_capture_review_views(
+    output_dir: str,
+    basename: str = "review",
+    views: list[str] | None = None,
+    width: int = 1600,
+    height: int = 1000,
+    clear_selection: bool = True,
+    display_mode: str | None = None,
+) -> dict[str, Any]:
+    """Capture a multi-angle PNG inspection pack of the active Inventor model inside CAD-Workspace\\Inventor."""
+    ws_root = default_workspace_root()
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = _require_active_document(app)
+        return capture_review_views(
+            app,
+            output_dir,
+            basename=basename,
+            views=views,
+            width=width,
+            height=height,
+            doc=doc,
+            clear_selection=clear_selection,
+            display_mode=display_mode,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, **classify_session_error(exc)}
+
+
+def inv_review_model(
+    output_dir: str,
+    basename: str = "review",
+    views: list[str] | None = None,
+    expected_outputs: list[str] | None = None,
+    width: int = 1600,
+    height: int = 1000,
+    capture_views: bool = True,
+    density_kg_m3: float | None = None,
+) -> dict[str, Any]:
+    """Run full model health, sketch, metrology, iProperty, and multi-angle PNG review with DFM-ready inventor_brep."""
+    ws_root = default_workspace_root()
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = _require_active_document(app)
+        report, report_path = run_review(
+            app,
+            doc,
+            output_dir=output_dir,
+            basename=basename,
+            views=views,
+            expected_outputs=expected_outputs,
+            width=width,
+            height=height,
+            capture_views=capture_views,
+            density_kg_m3=density_kg_m3,
+            workspace_root=ws_root,
+        )
+        evaluation = report.get("evaluation") or {}
+        eval_status = evaluation.get("status", "unknown")
+        ok = eval_status not in {"fail", "blocked"}
+        return {
+            "ok": ok,
+            "status": (
+                "failed"
+                if eval_status == "fail"
+                else "blocked"
+                if eval_status == "blocked"
+                else "review_required"
+                if evaluation.get("manual_review_required")
+                else "ok"
+            ),
+            "report_path": report_path,
+            "summary_path": report.get("summary_path"),
+            "evaluation": evaluation,
+            "checks": report.get("checks"),
+            "previews": report.get("previews", []),
+            "preview_paths": report.get("preview_paths", []),
+            "sketch_quality": report.get("sketch_quality"),
+            "cad_spec": report.get("cad_spec"),
+            "inventor_brep": report.get("inventor_brep"),
+            "iproperties": report.get("iproperties"),
+            "manual_review_required": bool(evaluation.get("manual_review_required", True)),
+            "model": report.get("model"),
+        }
+    except Exception as exc:
+        return {"ok": False, "status": "blocked", **classify_session_error(exc)}
+
+
+def inv_validate_design_spec(
+    spec: str | dict[str, Any],
+) -> dict[str, Any]:
+    """Validate and normalize a parametric design_spec dict or JSON file path without touching Inventor."""
+    try:
+        if isinstance(spec, str):
+            res = load_design_spec(spec)
+        elif isinstance(spec, dict):
+            res = validate_design_spec(spec)
+        else:
+            return {"ok": False, "status": "error", "error": "spec must be a dict or JSON file path."}
+        return {"ok": res.get("status") == "ok", **res}
+    except Exception as exc:
+        return {"ok": False, "status": "error", "error": str(exc)}
+
+
+def inv_build_from_spec(
+    spec: str | dict[str, Any],
+    template_path: str | None = None,
+    apply_fillets: bool = True,
+    verify_geometry: bool = True,
+    apply_metadata: bool = True,
+    apply_material: bool = True,
+    output_path: str | None = None,
+    export_formats: list[str] | None = None,
+    export_step: bool = False,
+    run_visual_review: bool = False,
+    review_output_dir: str | None = None,
+    review_views: list[str] | None = None,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Build an idempotent Autodesk Inventor .ipt part from a design_spec dict or JSON path."""
+    ws_root = default_workspace_root()
+    try:
+        if dry_run:
+            return plan_build_from_spec(
+                spec,
+                apply_fillets=apply_fillets,
+                verify_geometry=verify_geometry,
+                apply_metadata=apply_metadata,
+                apply_material=apply_material,
+                output_path=output_path,
+                export_formats=export_formats,
+                export_step=export_step,
+                run_visual_review=run_visual_review,
+                review_output_dir=review_output_dir,
+                review_views=review_views,
+                workspace_root=ws_root,
+            )
+        app = connect_inventor(allow_launch=False)
+        return build_from_spec(
+            app,
+            spec,
+            template_path=template_path,
+            apply_fillets=apply_fillets,
+            verify_geometry=verify_geometry,
+            apply_metadata=apply_metadata,
+            apply_material=apply_material,
+            output_path=output_path,
+            export_formats=export_formats,
+            export_step=export_step,
+            run_visual_review=run_visual_review,
+            review_output_dir=review_output_dir,
+            review_views=review_views,
+            dry_run=False,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "error", **classify_session_error(exc)}
+
+
+def inv_read_artifact(
+    artifact_id: str,
+    offset: int = 0,
+    max_bytes: int = 65536,
+    encoding: str = "auto",
+) -> dict[str, Any]:
+    """Read a bounded SHA-256 verified slice from a published opaque artifact handle inside CAD-Workspace\\Inventor."""
+    try:
+        access = ArtifactAccess(root=default_workspace_root())
+        path, data, meta = access.read(artifact_id, offset=int(offset), max_bytes=int(max_bytes))
+        enc_key = str(encoding or "auto").strip().lower()
+        text_exts = {".json", ".md", ".csv", ".svg", ".step", ".stp", ".igs", ".iges", ".sat", ".obj"}
+        if enc_key == "utf-8" or (enc_key == "auto" and path.suffix.lower() in text_exts):
+            return {
+                "ok": True,
+                "artifact_id": artifact_id,
+                "name": path.name,
+                "encoding": "utf-8",
+                "content": data.decode("utf-8", errors="replace"),
+                **meta,
+            }
+        return {
+            "ok": True,
+            "artifact_id": artifact_id,
+            "name": path.name,
+            "encoding": "base64",
+            "content_base64": base64.b64encode(data).decode("ascii"),
+            **meta,
+        }
+    except Exception as exc:
+        return {"ok": False, "artifact_id": artifact_id, "error": str(exc)}
+
+
+# ---------------------------------------------------------------------------
 # Registry Construction
 # ---------------------------------------------------------------------------
 
@@ -1834,6 +2228,24 @@ def build_registry() -> ToolRegistry:
                         "default": 720,
                         "minimum": 1,
                         "description": "Output image height in pixels.",
+                    },
+                    "view_name": {
+                        "type": ["string", "null"],
+                        "description": "Optional standard orientation (iso_top_right, iso_top_left, front, top, right, bottom, back, left).",
+                    },
+                    "fit": {
+                        "type": "boolean",
+                        "default": True,
+                        "description": "Fit active camera before capturing.",
+                    },
+                    "clear_selection": {
+                        "type": "boolean",
+                        "default": True,
+                        "description": "Clear SelectSet highlights before capturing.",
+                    },
+                    "display_mode": {
+                        "type": ["string", "null"],
+                        "description": "Optional DisplayModeEnum preset (shaded, shaded_with_edges, wireframe, realistic).",
                     },
                 },
                 "additionalProperties": False,
@@ -3276,6 +3688,317 @@ def build_registry() -> ToolRegistry:
         )
     )
 
+    # Phase 1B-2b Export, Visual Review, Spec-Driven Builder & Artifact Reader Tools
+    reg.register(
+        ToolEntry(
+            name="inv_save_document",
+            category="export",
+            summary="Save the active Inventor document (or Save As) strictly inside CAD-Workspace\\Inventor.",
+            description=(
+                "Saves the active .ipt/.iam/.idw/.dwg document inside silent_operation with workspace "
+                "boundary enforcement, non-empty file verification, and SHA-256 checksum."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "output_path": {
+                        "type": ["string", "null"],
+                        "description": "Optional Save As path (.ipt/.iam/.idw/.dwg) inside CAD-Workspace\\Inventor.",
+                    },
+                    "save_copy_as": {"type": "boolean", "default": False},
+                    "save_dependents": {"type": "boolean", "default": False},
+                    "overwrite": {"type": "boolean", "default": True},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("save", "save_as", "ipt", "iam", "idw", "document", "sha256"),
+            min_major=25,
+            effect="write",
+            handler=inv_save_document,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_export_model",
+            category="export",
+            summary="Export the active Inventor document to one or multiple CAD formats inside CAD-Workspace\\Inventor.",
+            description=(
+                "Unified export dispatcher supporting .ipt, .step/.stp (AP214/AP203/AP242), .stl (mm, binary/ASCII), "
+                ".igs/.iges, .sat, .obj, .x_t/.x_b, .pdf, .dxf, .dwg, and .jt via verified Translator Add-in CLSIDs "
+                "with SHA-256 verification and structured capability_gap diagnostics when a translator is absent."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "output_path": {"type": ["string", "null"]},
+                    "formats": {"type": ["array", "null"], "items": {"type": "string"}},
+                    "output_dir": {"type": ["string", "null"]},
+                    "basename": {"type": ["string", "null"]},
+                    "step_protocol": {"type": "string", "enum": ["AP203", "AP214", "AP242"], "default": "AP214"},
+                    "step_author": {"type": "string", "default": ""},
+                    "step_organization": {"type": "string", "default": ""},
+                    "step_description": {"type": "string", "default": ""},
+                    "stl_units": {"type": "string", "default": "mm"},
+                    "stl_resolution": {"type": "string", "enum": ["fine", "high", "medium", "coarse", "low", "custom", "brep"], "default": "fine"},
+                    "stl_binary": {"type": "boolean", "default": True},
+                    "pdf_all_black": {"type": "boolean", "default": False},
+                    "pdf_vector_resolution": {"type": "integer", "minimum": 72, "default": 400},
+                    "overwrite": {"type": "boolean", "default": True},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("export", "step", "stl", "iges", "sat", "obj", "parasolid", "pdf", "dxf", "dwg", "translator"),
+            min_major=25,
+            effect="write",
+            handler=inv_export_model,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_export_step",
+            category="export",
+            summary="Export the active Inventor document to STEP (AP214 default) strictly inside CAD-Workspace\\Inventor.",
+            description=(
+                "Invokes the verified Inventor STEP Translator Add-in ({90AF7F40-0C01-11D5-8E83-0010B541CD80}) "
+                "with ApplicationProtocolType=3 (AP214 default), optional Author/Organization/Description metadata, "
+                "and SHA-256 artifact verification."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["output_path"],
+                "properties": {
+                    "output_path": {"type": "string", "minLength": 1},
+                    "protocol": {"type": "string", "enum": ["AP203", "AP214", "AP242"], "default": "AP214"},
+                    "author": {"type": "string", "default": ""},
+                    "organization": {"type": "string", "default": ""},
+                    "description": {"type": "string", "default": ""},
+                    "include_sketches": {"type": "boolean", "default": False},
+                    "overwrite": {"type": "boolean", "default": True},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("export", "step", "stp", "ap214", "ap203", "ap242", "cad"),
+            min_major=25,
+            effect="write",
+            handler=inv_export_step,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_export_stl",
+            category="export",
+            summary="Export the active Inventor document to STL (mm units, binary/ASCII, fine/medium/coarse).",
+            description=(
+                "Invokes the verified Inventor STL Export Translator Add-in ({533E9A98-FC3B-11D4-8E7E-0010B541CD80}) "
+                "with explicit mm units (ExportUnits=5), binary/ASCII mode, resolution control, and SHA-256 verification."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["output_path"],
+                "properties": {
+                    "output_path": {"type": "string", "minLength": 1},
+                    "units": {"type": "string", "enum": ["mm", "cm", "m", "in", "ft", "um"], "default": "mm"},
+                    "resolution": {"type": "string", "enum": ["fine", "high", "medium", "coarse", "low", "custom", "brep"], "default": "fine"},
+                    "binary": {"type": "boolean", "default": True},
+                    "export_file_structure": {"type": "string", "enum": ["one_file", "one_file_per_instance"], "default": "one_file"},
+                    "overwrite": {"type": "boolean", "default": True},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("export", "stl", "mesh", "3d_printing", "binary", "ascii", "mm"),
+            min_major=25,
+            effect="write",
+            handler=inv_export_stl,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_batch_export_files",
+            category="export",
+            summary="Batch-export multiple Inventor files into multiple formats with collision and overwrite guards.",
+            description=(
+                "Opens each source Inventor file (preserving already-open user documents), exports all requested "
+                "formats strictly inside CAD-Workspace\\Inventor, prevents stem collisions, enforces overwrite=False "
+                "by default, and reports SHA-256 + produced_this_run evidence."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["file_paths", "output_dir"],
+                "properties": {
+                    "file_paths": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+                    "output_dir": {"type": "string", "minLength": 1},
+                    "formats": {"type": ["array", "null"], "items": {"type": "string"}},
+                    "overwrite": {"type": "boolean", "default": False},
+                    "close_documents": {"type": "boolean", "default": True},
+                    "step_protocol": {"type": "string", "enum": ["AP203", "AP214", "AP242"], "default": "AP214"},
+                    "stl_units": {"type": "string", "default": "mm"},
+                    "stl_resolution": {"type": "string", "default": "fine"},
+                    "stl_binary": {"type": "boolean", "default": True},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("batch", "export", "files", "step", "stl", "iges", "bulk"),
+            min_major=25,
+            effect="destructive",
+            handler=inv_batch_export_files,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_capture_review_views",
+            category="review",
+            summary="Capture a deterministic multi-angle PNG screenshot pack of the active Inventor model.",
+            description=(
+                "Orients ActiveView.Camera (iso_top_right, front, top, right, iso_top_left, bottom, back), "
+                "fits without transition, clears selection highlights, saves PNGs inside CAD-Workspace\\Inventor, "
+                "and inspects pixel diversity for blank detection."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["output_dir"],
+                "properties": {
+                    "output_dir": {"type": "string", "minLength": 1},
+                    "basename": {"type": "string", "default": "review"},
+                    "views": {"type": ["array", "null"], "items": {"type": "string"}},
+                    "width": {"type": "integer", "minimum": 1, "default": 1600},
+                    "height": {"type": "integer", "minimum": 1, "default": 1000},
+                    "clear_selection": {"type": "boolean", "default": True},
+                    "display_mode": {"type": ["string", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("review", "views", "capture", "png", "multi_angle", "screenshots", "camera"),
+            min_major=25,
+            effect="write",
+            handler=inv_capture_review_views,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_review_model",
+            category="review",
+            summary="Run full model health, sketch, metrology, iProperty, and multi-angle PNG review with inventor_brep.",
+            description=(
+                "Executes Update2(True), audits PartFeatures HealthStatus and sick/comatose nodes, inspects "
+                "PlanarSketches, measures B-Rep RangeBox/MassProperties/holes, reads iProperties, captures "
+                "multi-angle PNGs, and emits *_review_report.json + *_review_summary.md + DFM-ready inventor_brep."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["output_dir"],
+                "properties": {
+                    "output_dir": {"type": "string", "minLength": 1},
+                    "basename": {"type": "string", "default": "review"},
+                    "views": {"type": ["array", "null"], "items": {"type": "string"}},
+                    "expected_outputs": {"type": ["array", "null"], "items": {"type": "string"}},
+                    "width": {"type": "integer", "minimum": 1, "default": 1600},
+                    "height": {"type": "integer", "minimum": 1, "default": 1000},
+                    "capture_views": {"type": "boolean", "default": True},
+                    "density_kg_m3": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("review", "audit", "health", "report", "png", "inventor_brep", "verification"),
+            min_major=25,
+            effect="write",
+            handler=inv_review_model,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_validate_design_spec",
+            category="spec",
+            summary="Validate and normalize a parametric design_spec dict or JSON file without touching Inventor.",
+            description=(
+                "Runs scripts/design_spec.py validation and MMGS unit normalization on a declarative part "
+                "specification dict or JSON file path."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["spec"],
+                "properties": {
+                    "spec": {"description": "Inline design_spec JSON object or path to a spec JSON file."},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("spec", "design_spec", "validate", "parametric", "schema", "mm"),
+            min_major=25,
+            effect="read",
+            handler=inv_validate_design_spec,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_build_from_spec",
+            category="spec",
+            summary="Build an idempotent .ipt part from a design_spec with verification, TCVN metadata, export, and review.",
+            description=(
+                "Declaratively constructs a Metric .ipt part (base solid, expanded hole patterns, fillets, TCVN "
+                "iProperties, material/appearance), compares measured B-Rep geometry against verify tolerances, "
+                "and optionally exports .ipt/STEP and runs inv_review. Set dry_run=true for COM-free plan preview."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["spec"],
+                "properties": {
+                    "spec": {"description": "Inline design_spec dict or path to a design_spec JSON file."},
+                    "template_path": {"type": ["string", "null"]},
+                    "apply_fillets": {"type": "boolean", "default": True},
+                    "verify_geometry": {"type": "boolean", "default": True},
+                    "apply_metadata": {"type": "boolean", "default": True},
+                    "apply_material": {"type": "boolean", "default": True},
+                    "output_path": {"type": ["string", "null"]},
+                    "export_formats": {"type": ["array", "null"], "items": {"type": "string"}},
+                    "export_step": {"type": "boolean", "default": False},
+                    "run_visual_review": {"type": "boolean", "default": False},
+                    "review_output_dir": {"type": ["string", "null"]},
+                    "review_views": {"type": ["array", "null"], "items": {"type": "string"}},
+                    "dry_run": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("build", "spec", "design_spec", "declarative", "idempotent", "part", "tcvn", "dry_run"),
+            min_major=25,
+            effect="write",
+            handler=inv_build_from_spec,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_read_artifact",
+            category="artifacts",
+            summary="Read a bounded SHA-256 verified slice from a published opaque artifact handle.",
+            description=(
+                "Safely reads a published CAD-Workspace\\Inventor artifact by opaque artifact_id "
+                "(inv-<hex>-<index>) verifying SHA-256 integrity on a single read handle."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["artifact_id"],
+                "properties": {
+                    "artifact_id": {"type": "string", "minLength": 1},
+                    "offset": {"type": "integer", "minimum": 0, "default": 0},
+                    "max_bytes": {"type": "integer", "minimum": 1, "maximum": 8388608, "default": 65536},
+                    "encoding": {"type": "string", "enum": ["auto", "utf-8", "base64"], "default": "auto"},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("artifact", "read", "handle", "sha256", "delivery", "report", "png"),
+            min_major=25,
+            effect="read",
+            handler=inv_read_artifact,
+        )
+    )
+
     return reg
 
 
@@ -3300,12 +4023,13 @@ def build_server(
 
     resolved_approval = (approval_mode or os.environ.get("INV_MCP_APPROVAL", "auto")).strip().lower()
     reg = tool_registry or registry
+    resolved_artifacts = artifact_access if artifact_access is not None else ArtifactAccess()
     gate = ToolGate(
         reg,
         mode=mode,
         approval_mode=resolved_approval,
         ledger=ledger,
-        artifact_access=artifact_access,
+        artifact_access=resolved_artifacts,
     )
 
     server = FastMCP(

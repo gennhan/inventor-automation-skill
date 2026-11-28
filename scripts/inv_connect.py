@@ -119,9 +119,10 @@ def iter_com_collection(collection: Any) -> Iterator[tuple[int, Any]]:
 
 def get_cad_workspace_root() -> Path:
     """Return the configured CAD artifacts output root directory."""
-    env_override = os.environ.get("INV_CAD_WORKSPACE", "").strip()
-    if env_override:
-        return Path(env_override).resolve()
+    for env_key in ("INV_CAD_WORKSPACE", "INV_WORKSPACE_DIR"):
+        env_override = os.environ.get(env_key, "").strip()
+        if env_override:
+            return Path(env_override).expanduser().resolve()
     return DEFAULT_CAD_WORKSPACE_ROOT.resolve()
 
 

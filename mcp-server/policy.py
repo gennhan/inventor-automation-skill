@@ -87,12 +87,18 @@ _WRITE: frozenset[str] = frozenset(
         "inv_manage_configuration",
         "inv_set_material",
         "inv_set_appearance",
-        # Planned Phase 1B / Phase 2 / Phase 3 write tools
-        "inv_open_document",
+        # Phase 1B-2b export, visual review, and declarative spec-driven build tools
         "inv_save_document",
+        "inv_export_model",
+        "inv_export_step",
+        "inv_export_stl",
+        "inv_review_model",
+        "inv_capture_review_views",
+        "inv_build_from_spec",
+        # Planned Phase 2 / Phase 3 write tools
+        "inv_open_document",
         "inv_export_active",
         "inv_review_active",
-        "inv_build_from_spec",
         "inv_generate_drawing",
         "inv_review_drawing",
         "inv_add_gdt_annotation",
@@ -160,6 +166,15 @@ _NOTES: dict[str, str] = {
     "inv_set_material": "Assigns PartDocument.ActiveMaterial from document or AssetLibrary (copying if needed) with density readback.",
     "inv_set_appearance": "Assigns a library preset or custom RGB appearance to part, body, faces, feature, or component with RGB readback.",
     "inv_get_appearance": "Read-only inspection of active material/appearance RGB and available Inventor AssetLibraries.",
+    "inv_save_document": "Saves the active Inventor document (or Save As) strictly inside CAD-Workspace\\Inventor with SHA-256 verification.",
+    "inv_export_model": "Exports the active Inventor document to one or more CAD formats strictly inside CAD-Workspace\\Inventor.",
+    "inv_export_step": "Exports the active Inventor document to STEP (AP214 default) via STEP Translator Add-in inside CAD-Workspace\\Inventor.",
+    "inv_export_stl": "Exports the active Inventor document to STL (mm units, binary/ASCII) via STL Translator Add-in inside CAD-Workspace\\Inventor.",
+    "inv_review_model": "Updates the active document, captures multi-angle PNGs, and writes *_review_report.json and *_review_summary.md inside CAD-Workspace\\Inventor.",
+    "inv_capture_review_views": "Orients ActiveView.Camera and captures a multi-angle PNG inspection pack strictly inside CAD-Workspace\\Inventor.",
+    "inv_validate_design_spec": "Read-only validation and mm-normalization of a design_spec dict or JSON file without touching Inventor COM.",
+    "inv_build_from_spec": "Builds an idempotent .ipt part from a design spec (read-only plan preview when dry_run=true; mutates Inventor and writes artifacts otherwise).",
+    "inv_read_artifact": "Read-only bounded SHA-256 verified reader for opaque artifact handles strictly inside CAD-Workspace\\Inventor.",
     "inv_close_documents": "May close open Inventor documents; unsaved changes can be lost.",
     "inv_pack_and_go": "Copies assembly and referenced files into a destination folder and may overwrite targets.",
     "inv_batch_export_files": "Writes multiple exported CAD/PDF files to disk and may overwrite existing outputs.",
@@ -196,6 +211,11 @@ _ACTIVE_DOCUMENT_WRITES: frozenset[str] = frozenset(
         "inv_manage_configuration",
         "inv_set_material",
         "inv_set_appearance",
+        "inv_export_model",
+        "inv_export_step",
+        "inv_export_stl",
+        "inv_review_model",
+        "inv_capture_review_views",
         "inv_export_active",
         "inv_review_active",
         "inv_add_gdt_annotation",
@@ -253,6 +273,11 @@ def classify(tool_name: str, arguments: Any = None) -> tuple[Effect, str]:
         if isinstance(output_path, str) and output_path.strip():
             return Effect.WRITE, f"Writes structured report JSON to '{output_path.strip()}'."
         return Effect.READ, "In-memory engineering evaluation without writing files to disk."
+
+    if tool_name == "inv_build_from_spec":
+        if _extract_param(arguments, "dry_run") is True:
+            return Effect.READ, "Dry-run spec validation and build plan preview without touching Inventor COM or disk."
+        return Effect.WRITE, _NOTES[tool_name]
 
     effect = _EFFECTS.get(tool_name, Effect.UNKNOWN)
     if effect is Effect.UNKNOWN:

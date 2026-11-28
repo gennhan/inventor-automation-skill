@@ -30,6 +30,10 @@ INVENTOR_DELIVERY_EXTENSIONS: frozenset[str] = frozenset(
         ".stp",
         ".iges",
         ".igs",
+        ".sat",
+        ".x_t",
+        ".x_b",
+        ".jt",
         ".pdf",
         ".png",
         ".bmp",
@@ -42,6 +46,7 @@ INVENTOR_DELIVERY_EXTENSIONS: frozenset[str] = frozenset(
         ".obj",
         ".csv",
         ".json",
+        ".md",
     }
 )
 
@@ -54,9 +59,16 @@ _OUTPUT_PATH_KEYS = frozenset(
         "outputPath",
         "report_path",
         "reportPath",
+        "summary_path",
+        "summaryPath",
         "pdf_path",
         "drawing_path",
         "step_path",
+        "stl_path",
+        "iges_path",
+        "sat_path",
+        "obj_path",
+        "ipt_path",
         "png_path",
     }
 )

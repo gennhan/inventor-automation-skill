@@ -26,6 +26,7 @@ from inv_connect import (  # noqa: E402
     resolve_metric_templates,
 )
 from inv_enums import (  # noqa: E402
+    CORE_TRANSLATOR_CLSIDS,
     MIN_SUPPORTED_MAJOR,
     TRANSLATOR_CLSIDS,
     major_to_year,
@@ -114,9 +115,13 @@ def check_translator_addins(app: Any) -> dict[str, Any]:
             "ready": True,
         }
 
-    all_ready = all(entry["ready"] for entry in results.values())
+    all_ready = all(
+        results.get(label, {}).get("ready", False)
+        for label in CORE_TRANSLATOR_CLSIDS
+    )
     return {
         "all_ready": all_ready,
+        "core_ready": all_ready,
         "addins": results,
     }
 

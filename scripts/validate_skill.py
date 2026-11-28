@@ -57,6 +57,10 @@ REQUIRED_FILES = [
     "scripts/inv_measure.py",
     "scripts/inv_document_data.py",
     "scripts/inv_appearance.py",
+    # Phase 1B-2b export, visual review, and declarative spec-driven builder
+    "scripts/inv_export.py",
+    "scripts/inv_review.py",
+    "scripts/inv_build_from_spec.py",
     # Phase 1A MCP server & governance layer
     "mcp-server/discovery.py",
     "mcp-server/policy.py",
@@ -79,6 +83,7 @@ REQUIRED_FILES = [
     "tests/test_inv_phase1b1a.py",
     "tests/test_inv_phase1b1b.py",
     "tests/test_inv_phase1b2a.py",
+    "tests/test_inv_phase1b2b.py",
 ]
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")

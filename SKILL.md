@@ -117,30 +117,40 @@ Or via MCP discovery (`inv_call_tool`):
 
 ## 5. Core Workflows & Module Map
 
-### Implemented Modules (Phase 0 + Phase 1A)
+### Implemented Modules (Phase 0 + Phase 1A + Complete Phase 1B)
 
 | Engineering Task | Script / Module | MCP Tool / Reference |
 | :--- | :--- | :--- |
 | Environment & COM health diagnostics | `scripts/inv_doctor.py` | `inv_doctor` |
 | Version & `Major 25-31` capability gating | `scripts/inv_capability_probe.py` | `inv_capability_probe`, `references/inventor-api-matrix.md` |
 | COM attach, `mm_to_cm`, 1-based helpers, guards | `scripts/inv_connect.py`, `scripts/inv_enums.py` | `inv_connect_status`, `inv_list_documents`, `inv_get_active_document_info` |
-| Viewport PNG capture (workspace-confined) | `mcp-server/server.py` | `inv_capture_view_png` |
+| Managed session & Origin WorkPlanes/WorkAxes | `scripts/inv_session.py` | `inv_session_snapshot` |
+| B-Rep topology & semantic entity reference | `scripts/inv_entity_reference.py` | `inv_inspect_entities` |
+| Programmatic B-Rep edge/face selection preview | `scripts/inv_edge_select.py` | `inv_select_edges_preview`, `inv_select_faces_preview` |
+| PlanarSketch constraint, dimension & loop audit | `scripts/inv_sketch_quality.py` | `inv_check_sketch_quality` |
+| 3D Part modeling, WorkPlanes, sketches, features | `scripts/inv_part.py` | `inv_new_document`, `inv_create_basic_part`, `inv_create_work_plane`, `inv_sketch_and_extrude`, `inv_revolve`, `inv_fillet`, `inv_chamfer`, `inv_shell`, `inv_list_features`, `inv_set_feature_suppressed`, `inv_delete_feature` |
+| ISO Metric holes, tapped holes & straight slots | `scripts/inv_hole_features.py` | `inv_create_hole_feature` |
+| Rectangular/circular patterns & feature mirror | `scripts/inv_pattern.py` | `inv_pattern`, `inv_mirror_feature` |
+| B-Rep metrology, mass, holes, distance & interference | `scripts/inv_measure.py` | `inv_measure_part`, `inv_bounding_box`, `inv_mass_properties`, `inv_inspect_holes`, `inv_measure_distance`, `inv_interference_check` |
+| iProperties (TCVN title block), parameters & configs | `scripts/inv_document_data.py` | `inv_get_properties`, `inv_set_properties`, `inv_delete_property`, `inv_list_parameters`, `inv_set_parameter`, `inv_delete_parameter`, `inv_list_configurations`, `inv_manage_configuration` |
+| Engineering material & custom RGB appearance | `scripts/inv_appearance.py` | `inv_set_material`, `inv_set_appearance`, `inv_get_appearance` |
+| Safe native save & Translator Add-in export (STEP/STL/IGES/SAT/OBJ/PDF/DXF) | `scripts/inv_export.py` | `inv_save_document`, `inv_export_model`, `inv_export_step`, `inv_export_stl`, `inv_batch_export_files` |
+| Full model health audit, multi-angle PNG pack & `inventor_brep` report | `scripts/inv_review.py` | `inv_review_model`, `inv_capture_review_views`, `inv_capture_view_png` |
+| Declarative idempotent spec-driven 3D `.ipt` builder | `scripts/inv_build_from_spec.py`, `scripts/design_spec.py` | `inv_validate_design_spec`, `inv_build_from_spec` |
 | DFM manufacturability risk review | `scripts/dfm_review.py`, `scripts/dfm_profiles.py` | `inv_dfm_review` |
 | Design Rule Check (DRC) & industry rule packs | `scripts/design_rule_check.py`, `scripts/design_rule_profiles.py`, `scripts/fastener_audit.py` | `inv_design_rule_check`, `profiles/drc/*.json` |
 | Traceable Design Audit (waivers, diff, risk, regression) | `scripts/design_audit.py` | `inv_design_audit` |
 | Lead-screw / belt motor torque & inertia sizing | `scripts/drive_sizing.py` | `inv_drive_sizing` |
-| Versionable parametric part spec validation | `scripts/design_spec.py` | Pure Python validator & geometry comparator |
 | Execution core, verification & Inventor COM recovery | `scripts/core/` (`state`, `verification`, `recovery`, `execution`, `capability`, `trace`) | Deterministic error classification (`MK_E_UNAVAILABLE`, `CoInitialize`, `Transaction` abort, etc.) |
-| Governed MCP server & policy/approval/identity | `mcp-server/` (`server`, `discovery`, `gate`, `policy`, `approval`, `document_identity`, `artifact_access`) | `inv_search_tools`, `inv_describe_tool`, `inv_call_tool` |
+| Governed MCP server, policy, approval & opaque artifacts | `mcp-server/` (`server`, `discovery`, `gate`, `policy`, `approval`, `document_identity`, `artifact_access`) | `inv_search_tools`, `inv_describe_tool`, `inv_call_tool`, `inv_read_artifact` |
 | TCVN / ISO mechanical drafting standards | - | `references/tcvn_mechanical.md` |
 | SolidWorks-to-Inventor port roadmap | - | `references/clone_port_map.md` |
 | Static skill integrity & English-only check | `scripts/validate_skill.py` | CI / pre-commit check |
 
-### Planned CAD-Specific Modules (Phases 1B, 2, 3)
-See `references/clone_port_map.md` for the exact port map covering:
-- **Phase 1B:** `inv_session.py`, `inv_part.py`, `inv_sketch_quality.py`, `inv_hole_features.py`, `inv_pattern.py`, `inv_edge_select.py`, `inv_measure.py`, `inv_export.py`, `inv_review.py`, `inv_appearance.py`, `inv_build_from_spec.py`.
+### Planned CAD-Specific Modules (Phases 2 and 3)
+See `references/clone_port_map.md` for the exact port map (Phase 1B is **100% completed**):
 - **Phase 2:** `inv_drawing_spec.py`, `inv_drawing.py`, `inv_drawing_package.py`, `inv_drawing_review.py`, `inv_gdt_annotation.py`, `inv_tolerance_extract.py`.
-- **Phase 3:** `inv_assembly.py`, `inv_sheet_metal.py`, `inv_weldment.py`, `inv_document_data.py`, `inv_delivery.py`, `inv_file_rename.py`, `inv_standard_parts.py`.
+- **Phase 3:** `inv_assembly.py`, `inv_sheet_metal.py`, `inv_weldment.py`, `inv_delivery.py`, `inv_file_rename.py`, `inv_standard_parts.py`.
 
 ---
 
@@ -150,23 +160,24 @@ Follow this disciplined sequence on every mechanical modeling or engineering rev
 
 1. **Preflight & Capability Gate:** Run `inv_doctor` and `inv_capability_probe`. Confirm `Major >= 25`, active `.ipj`, Metric templates, Translator Add-ins, and `CAD-Workspace\Inventor` writability. Never assume post-2021 APIs exist without probe confirmation.
 2. **Upfront Engineering Screening (CAD-Agnostic):**
-   - Validate parametric part specifications via `scripts/design_spec.py::validate_design_spec()`.
+   - Validate parametric part specifications via `inv_validate_design_spec` (or preview the full execution plan without COM via `inv_build_from_spec(..., dry_run=True)`).
    - Run `inv_dfm_review` (`machining`, `sheet_metal`, `laser_cutting`, `3d_printing`, `injection_molding`) with applicable supplier profiles; missing material, wall thickness, K-factor, kerf, or build volume blocks unattended DFM sign-off.
    - Run `inv_design_rule_check` (with built-in rule packs `machined_bracket`, `sheet_metal_panel`, `drilling_panel`, or `injection_shell`) and `inv_drive_sizing` for linear-axis mechanisms.
    - Track design iterations with `inv_design_audit` (fingerprints, dated waivers, weighted risk scores, and non-regression gate). All engineering reports retain `reviewRequired=True`.
 3. **Structured Build Sequence (CNC / Brackets / Perforated Parts):**
-   - Always build inside `silent_operation(app)` and atomic `inventor_transaction(app, doc, label)` blocks.
+   - Always build inside `silent_operation(app)` and atomic `inventor_transaction(app, doc, label)` blocks — either declaratively via `inv_build_from_spec` or step-by-step via `inv_new_document`, `inv_create_work_plane`, `inv_sketch_and_extrude`, `inv_revolve`, `inv_fillet`, `inv_chamfer`, `inv_shell`, `inv_create_hole_feature`, `inv_pattern`, `inv_mirror_feature`, `inv_set_properties`, `inv_set_material`, and `inv_set_appearance`.
    - Follow the stable feature order: **Base Solid -> External Fillets/Chamfers -> Hole/Slot Cuts -> Hole-Edge Chamfers -> Cosmetic/Appearance -> Rebuild & Review**.
-   - Keep sketches fully constrained (`PlanarSketch.ConstraintStatus`); never substitute batch `Ground`/`Fix` constraints for real parametric dimensions.
-   - Use `PlanarSketch + ExtrudeCut` for slots unless `Major >= 31` (`slot_feature=True`).
+   - Audit sketches via `inv_check_sketch_quality` to keep `PlanarSketch.ConstraintStatus` fully constrained; never substitute batch `Ground`/`Fix` constraints for real parametric dimensions.
+   - Use `PlanarSketch + ExtrudeCut` for slots (`inv_create_hole_feature` with `feature_kind="slot"`) unless `Major >= 31` (`slot_feature=True`).
 4. **Mandatory Rebuild & Geometry Health Verification:**
-   - Call `doc.Update2(True)` (or `doc.Rebuild2(True)` when full geometry refresh is needed) after every modeling sequence.
-   - Verify non-null feature objects, zero sick/failed features (`HealthStatus`), and read back B-Rep envelope (`SurfaceBody.RangeBox`, converted `cm -> mm`), mass (`MassProperties.Mass`), and hole count/positions against `design_spec.compare_verification()`.
+   - Call `doc.Update2(True)` (automatically executed inside `inv_review_model` and feature builders) and inspect the feature tree with `inv_list_features`.
+   - Read back B-Rep envelope (`SurfaceBody.RangeBox`, `cm -> mm`), solid/surface body counts, mass properties, and cylindrical hole positions/diameters via `inv_measure_part`, `inv_bounding_box`, `inv_mass_properties`, and `inv_inspect_holes` against `design_spec.compare_verification()`.
    - Never claim task completion if any execution flag is `False`, rebuild fails, verification returns `BLOCKED`/`FAIL`, or required evidence is missing (enforced by `scripts/core/execution.py` and `scripts/core/verification.py`).
-5. **Visual PNG Inspection Loop (Mandatory):**
-   - Frame the model (`ActiveView.Fit()`) and capture viewport PNGs strictly inside `CAD-Workspace\Inventor` via `inv_capture_view_png` (isometric plus front/top/right orthographic views for complex parts).
-   - Visually inspect every captured PNG to verify the main body exists, proportions/orientations match intent, holes/slots pierce cleanly, there are no floating or intersecting bodies, and appearances are accurate.
-   - If any geometric or visual defect is found, fix the script, rebuild, re-capture, and re-verify before reporting.
+5. **Visual PNG Inspection Loop & Safe Export (Mandatory):**
+   - Save the native `.ipt` via `inv_save_document` and export downstream CAD artifacts via `inv_export_step` (`AP214` default), `inv_export_stl` (`mm` units), or `inv_export_model` strictly inside `CAD-Workspace\Inventor`.
+   - Run `inv_review_model` (or `inv_capture_review_views` / `inv_capture_view_png`) to generate the multi-angle PNG inspection pack (`iso_top_right`, `front`, `top`, `right`, plus optional `iso_top_left`, `bottom`, `back`), `*_review_report.json`, `*_review_summary.md`, and DFM-ready `inventor_brep` B-Rep evidence.
+   - Inspect every captured PNG (directly or via opaque handles with `inv_read_artifact`) to verify the main body exists, proportions/orientations match intent, holes/slots pierce cleanly, there are no floating or intersecting bodies, and appearances are accurate.
+   - If any geometric or visual defect is found, fix the model, rebuild, re-capture, and re-verify before reporting.
 6. **TCVN / ISO 2D Drafting & Delivery Discipline:**
    - Load `references/tcvn_mechanical.md` before creating or reviewing `.idw`/`.dwg` drawings.
    - Never treat a schematic outline as a manufacturable drawing: every hole, slot, port, boss, and overall/wall dimension must carry explicit size, quantity, and locating dimensions.

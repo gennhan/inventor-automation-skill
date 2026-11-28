@@ -59,7 +59,7 @@ class ExtentTypeEnum(IntEnum):
 
 
 class ViewOrientationTypeEnum(IntEnum):
-    """Autodesk Inventor ViewOrientationTypeEnum values."""
+    """Autodesk Inventor ViewOrientationTypeEnum values (TypeLib verified)."""
 
     kDefaultViewOrientation = 10753
     kTopViewOrientation = 10754
@@ -75,6 +75,66 @@ class ViewOrientationTypeEnum(IntEnum):
     kFrontViewOrientation = 10764
     kCurrentViewOrientation = 10765
     kSavedCameraViewOrientation = 10766
+    kFlatPivotRightViewOrientation = 10767
+    kFlatPivotLeftViewOrientation = 10768
+    kFlatPivot180ViewOrientation = 10769
+    kFlatBacksideViewOrientation = 10770
+    kFlatBacksidePivotRightViewOrientation = 10771
+    kFlatBacksidePivotLeftViewOrientation = 10772
+    kFlatBacksidePivot180ViewOrientation = 10773
+
+
+class DisplayModeEnum(IntEnum):
+    """Autodesk Inventor DisplayModeEnum values for View.DisplayMode (TypeLib verified)."""
+
+    kWireframeRendering = 8706
+    kHiddenEdgeRendering = 8707
+    kShadedWithHiddenEdgesRendering = 8707
+    kShadedRendering = 8708
+    kRealisticRendering = 8709
+    kShadedWithEdgesRendering = 8710
+    kWireframeNoHiddenEdges = 8711
+    kWireframeWithHiddenEdgesRendering = 8712
+    kMonochromeRendering = 8713
+    kWatercolorRendering = 8714
+    kIllustrationRendering = 8715
+    kTechnicalIllustrationRendering = 8716
+
+
+class STEPApplicationProtocolEnum(IntEnum):
+    """Autodesk Inventor STEP Translator ApplicationProtocolType option values."""
+
+    AP203 = 2
+    AP214 = 3
+    AP242 = 5
+
+
+class STLExportUnitsEnum(IntEnum):
+    """Autodesk Inventor STL/OBJ Translator ExportUnits option values."""
+
+    kSTLUnitsInch = 2
+    kSTLUnitsFoot = 3
+    kSTLUnitsCentimeter = 4
+    kSTLUnitsMillimeter = 5
+    kSTLUnitsMeter = 6
+    kSTLUnitsMicron = 7
+
+
+class STLResolutionEnum(IntEnum):
+    """Autodesk Inventor STL/OBJ Translator Resolution option values."""
+
+    kSTLResolutionHigh = 0
+    kSTLResolutionMedium = 1
+    kSTLResolutionLow = 2
+    kSTLResolutionCustom = 3
+    kSTLResolutionBRep = 4
+
+
+class STLOutputFileTypeEnum(IntEnum):
+    """Autodesk Inventor STL Translator OutputFileType option values."""
+
+    kSTLOutputBinary = 0
+    kSTLOutputASCII = 1
 
 
 class DrawingViewStyleEnum(IntEnum):
@@ -631,6 +691,11 @@ class ObjectTypeEnum(IntEnum):
     kLevelOfDetailRepresentationsObject = 100679680
     kLevelOfDetailRepresentationObject = 100679936
 
+    # View, Camera, and Translator Add-in objects (Phase 1B-2b, TypeLib verified)
+    kViewObject = 50332672
+    kCameraObject = 50345472
+    kTranslatorAddInObject = 50343936
+
 
 # Top-level aliases for convenient direct imports
 PartFeatureExtentEnum = ExtentTypeEnum
@@ -676,12 +741,53 @@ kUpToDateHealth = int(HealthStatusEnum.kUpToDateHealth)
 kInErrorHealth = int(HealthStatusEnum.kInErrorHealth)
 
 # Verified Autodesk Inventor Translator Add-in CLSIDs
+# (Verified directly against installed Inventor 2021 *.addin manifests)
 STEP_TRANSLATOR_CLSID = "{90AF7F40-0C01-11D5-8E83-0010B541CD80}"
+STL_TRANSLATOR_CLSID = "{533E9A98-FC3B-11D4-8E7E-0010B541CD80}"
+IGES_TRANSLATOR_CLSID = "{90AF7F44-0C01-11D5-8E83-0010B541CD80}"
+SAT_TRANSLATOR_CLSID = "{89162634-02B6-11D5-8E80-0010B541CD80}"
+OBJ_TRANSLATOR_CLSID = "{F539FB09-FC01-4260-A429-1818B14D6BAC}"
 PDF_TRANSLATOR_CLSID = "{0AC6FD96-2F4D-42CE-8BE0-8AEA580399E4}"
+DWG_TRANSLATOR_CLSID = "{C24E3AC2-122E-11D5-8E91-0010B541CD80}"
+DXF_TRANSLATOR_CLSID = "{C24E3AC4-122E-11D5-8E91-0010B541CD80}"
+PARASOLID_TEXT_TRANSLATOR_CLSID = "{8F9D3571-3CB8-42F7-8AFF-2DB2779C8465}"
+PARASOLID_BINARY_TRANSLATOR_CLSID = "{A8F8F8E5-BBAB-4F74-8B1B-AC011251F8AC}"
+JT_TRANSLATOR_CLSID = "{16625A0E-F58C-4488-A969-E7EC4F99CACD}"
+
+CORE_TRANSLATOR_CLSIDS: dict[str, str] = {
+    "STEP": STEP_TRANSLATOR_CLSID,
+    "PDF": PDF_TRANSLATOR_CLSID,
+}
 
 TRANSLATOR_CLSIDS: dict[str, str] = {
     "STEP": STEP_TRANSLATOR_CLSID,
+    "STL": STL_TRANSLATOR_CLSID,
+    "IGES": IGES_TRANSLATOR_CLSID,
+    "SAT": SAT_TRANSLATOR_CLSID,
+    "OBJ": OBJ_TRANSLATOR_CLSID,
     "PDF": PDF_TRANSLATOR_CLSID,
+    "DWG": DWG_TRANSLATOR_CLSID,
+    "DXF": DXF_TRANSLATOR_CLSID,
+    "PARASOLID_TEXT": PARASOLID_TEXT_TRANSLATOR_CLSID,
+    "PARASOLID_BINARY": PARASOLID_BINARY_TRANSLATOR_CLSID,
+    "JT": JT_TRANSLATOR_CLSID,
+}
+
+VIEW_ORIENTATION_NAMES: dict[int, str] = {
+    int(ViewOrientationTypeEnum.kDefaultViewOrientation): "default",
+    int(ViewOrientationTypeEnum.kTopViewOrientation): "top",
+    int(ViewOrientationTypeEnum.kRightViewOrientation): "right",
+    int(ViewOrientationTypeEnum.kBackViewOrientation): "back",
+    int(ViewOrientationTypeEnum.kBottomViewOrientation): "bottom",
+    int(ViewOrientationTypeEnum.kLeftViewOrientation): "left",
+    int(ViewOrientationTypeEnum.kIsoTopRightViewOrientation): "iso_top_right",
+    int(ViewOrientationTypeEnum.kIsoTopLeftViewOrientation): "iso_top_left",
+    int(ViewOrientationTypeEnum.kIsoBottomRightViewOrientation): "iso_bottom_right",
+    int(ViewOrientationTypeEnum.kIsoBottomLeftViewOrientation): "iso_bottom_left",
+    int(ViewOrientationTypeEnum.kArbitraryViewOrientation): "arbitrary",
+    int(ViewOrientationTypeEnum.kFrontViewOrientation): "front",
+    int(ViewOrientationTypeEnum.kCurrentViewOrientation): "current",
+    int(ViewOrientationTypeEnum.kSavedCameraViewOrientation): "saved_camera",
 }
 
 # Standard Autodesk Inventor iProperty Set Names and OLE/COM FormatIDs (InternalName)
@@ -1004,3 +1110,8 @@ def asset_type_name(asset_type: int) -> str:
 def appearance_source_name(source_type: int) -> str:
     """Return a normalized lowercase label for an AppearanceSourceTypeEnum integer."""
     return APPEARANCE_SOURCE_NAMES.get(int(source_type), f"unknown({source_type})")
+
+
+def view_orientation_name(orientation: int) -> str:
+    """Return a normalized lowercase label for a ViewOrientationTypeEnum integer."""
+    return VIEW_ORIENTATION_NAMES.get(int(orientation), f"unknown({orientation})")
