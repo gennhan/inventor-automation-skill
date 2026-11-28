@@ -95,6 +95,9 @@ _WRITE: frozenset[str] = frozenset(
         "inv_review_model",
         "inv_capture_review_views",
         "inv_build_from_spec",
+        # Phase 1.6 headless VBA ports (browser DisplayName sync & cross-section inertia)
+        "inv_sync_browser_names",
+        "inv_measure_section_properties",
         # Planned Phase 2 / Phase 3 write tools
         "inv_open_document",
         "inv_export_active",
@@ -174,6 +177,8 @@ _NOTES: dict[str, str] = {
     "inv_capture_review_views": "Orients ActiveView.Camera and captures a multi-angle PNG inspection pack strictly inside CAD-Workspace\\Inventor.",
     "inv_validate_design_spec": "Read-only validation and mm-normalization of a design_spec dict or JSON file without touching Inventor COM.",
     "inv_build_from_spec": "Builds an idempotent .ipt part from a design spec (read-only plan preview when dry_run=true; mutates Inventor and writes artifacts otherwise).",
+    "inv_sync_browser_names": "Synchronizes browser DisplayName values from Part Number / Subject or Stock Number / Part Number iProperties with optional Rebuild.",
+    "inv_measure_section_properties": "Measures planar cross-section Area and PrincipalMomentsOfInertia via a temporary sketch (cleaned up in finally) with optional custom iProperty write.",
     "inv_read_artifact": "Read-only bounded SHA-256 verified reader for opaque artifact handles strictly inside CAD-Workspace\\Inventor.",
     "inv_close_documents": "May close open Inventor documents; unsaved changes can be lost.",
     "inv_pack_and_go": "Copies assembly and referenced files into a destination folder and may overwrite targets.",
@@ -216,6 +221,8 @@ _ACTIVE_DOCUMENT_WRITES: frozenset[str] = frozenset(
         "inv_export_stl",
         "inv_review_model",
         "inv_capture_review_views",
+        "inv_sync_browser_names",
+        "inv_measure_section_properties",
         "inv_export_active",
         "inv_review_active",
         "inv_add_gdt_annotation",

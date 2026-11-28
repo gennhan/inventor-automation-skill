@@ -14,6 +14,7 @@ import math
 import os
 import re
 import subprocess
+import unicodedata
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -58,6 +59,182 @@ METRIC_TEMPLATE_CANDIDATES: dict[str, tuple[str, ...]] = {
     key: EXACT_METRIC_TEMPLATE_CANDIDATES[key] + GENERIC_TEMPLATE_CANDIDATES[key]
     for key in EXACT_METRIC_TEMPLATE_CANDIDATES
 }
+
+MATERIAL_PART_TEMPLATE_PRESETS: dict[str, dict[str, Any]] = {
+    "standard": {
+        "filename": "Standard.ipt",
+        "material": "Generic",
+        "density_g_cm3": 1.00,
+        "subtype": "Modeling",
+        "appearance": "Default",
+        "aliases": ("standard", "generic"),
+    },
+    "sheet_metal": {
+        "filename": "Sheet Metal.ipt",
+        "material": "Generic",
+        "density_g_cm3": 1.00,
+        "subtype": "Sheet Metal",
+        "appearance": "Default",
+        "aliases": ("sheet_metal", "sheetmetal", "sheet"),
+    },
+    "c45": {
+        "filename": "Thep C45.ipt",
+        "material": "Thép C45 TCVN 1766-75",
+        "density_g_cm3": 7.85,
+        "subtype": "Modeling",
+        "appearance": "Semi-Polished(2)",
+        "aliases": ("c45", "thep_c45", "steel_c45", "thep_c45_tcvn_1766_75"),
+    },
+    "ct38": {
+        "filename": "Thep CT38.ipt",
+        "material": "Thép CT38 TCVN 1765-75",
+        "density_g_cm3": 7.85,
+        "subtype": "Modeling",
+        "appearance": "Semi-Polished(1)",
+        "aliases": ("ct38", "thep_ct38", "steel_ct38", "thep_ct38_tcvn_1765_75"),
+    },
+    "40cr": {
+        "filename": "Thep 40Cr.ipt",
+        "material": "Thép 40Cr TCVN 1759-75",
+        "density_g_cm3": 7.85,
+        "subtype": "Modeling",
+        "appearance": "Semi-Polished(3)",
+        "aliases": ("40cr", "thep_40cr", "steel_40cr", "thep_40cr_tcvn_1759_75"),
+    },
+    "40crmo": {
+        "filename": "Thep 40CrMo.ipt",
+        "material": "Thép 40CrMo TCVN 1759-75",
+        "density_g_cm3": 7.85,
+        "subtype": "Modeling",
+        "appearance": "Semi-Polished(4)",
+        "aliases": ("40crmo", "thep_40crmo", "steel_40crmo", "thep_40crmo_tcvn_1759_75"),
+    },
+    "65mn": {
+        "filename": "Thep 65Mn.ipt",
+        "material": "Thép 65Mn TCVN 1767-75",
+        "density_g_cm3": 7.85,
+        "subtype": "Modeling",
+        "appearance": "Semi-Polished(5)",
+        "aliases": ("65mn", "thep_65mn", "steel_65mn", "thep_65mn_tcvn_1767_75"),
+    },
+    "sus304_tam": {
+        "filename": "SUS 304 tam.ipt",
+        "material": "SUS 304 JIS G4305:2012",
+        "density_g_cm3": 8.00,
+        "subtype": "Modeling",
+        "appearance": "Semi-Polished(1)",
+        "aliases": (
+            "sus304_tam",
+            "sus_304_tam",
+            "sus304_plate",
+            "sus304_sheet",
+            "sus304",
+            "sus_304",
+            "304",
+            "sus_304_jis_g4305_2012",
+        ),
+    },
+    "sus304_ong": {
+        "filename": "SUS 304 Ong.ipt",
+        "material": "SUS 304 JIS G3459:2012",
+        "density_g_cm3": 8.00,
+        "subtype": "Modeling",
+        "appearance": "Semi-Polished(4)",
+        "aliases": (
+            "sus304_ong",
+            "sus_304_ong",
+            "sus304_pipe",
+            "sus304_tube",
+            "sus_304_pipe",
+            "sus_304_tube",
+            "sus_304_jis_g3459_2012",
+        ),
+    },
+    "nhom_5052": {
+        "filename": "Nhom tam 5052.ipt",
+        "material": "Hợp kim nhôm 5052-T651",
+        "density_g_cm3": 2.70,
+        "subtype": "Modeling",
+        "appearance": "Aluminum - Flat(1)",
+        "aliases": (
+            "nhom_5052",
+            "nhom_tam_5052",
+            "al5052",
+            "al_5052",
+            "5052",
+            "5052_t651",
+            "hop_kim_nhom_5052",
+            "hop_kim_nhom_5052_t651",
+        ),
+    },
+    "nhom_6061": {
+        "filename": "Nhom tam 6061.ipt",
+        "material": "Hợp kim nhôm 6061-T651",
+        "density_g_cm3": 2.70,
+        "subtype": "Modeling",
+        "appearance": "Aluminum - Flat",
+        "aliases": (
+            "nhom_6061",
+            "nhom_tam_6061",
+            "al6061",
+            "al_6061",
+            "6061",
+            "6061_t6",
+            "6061_t651",
+            "hop_kim_nhom_6061",
+            "hop_kim_nhom_6061_t651",
+        ),
+    },
+    "hk_dong": {
+        "filename": "HK Dong.ipt",
+        "material": "Hợp kim đồng LCuZn20 TCVN 1659-75",
+        "density_g_cm3": 8.92,
+        "subtype": "Modeling",
+        "appearance": "Copper - Satin(1)",
+        "aliases": (
+            "hk_dong",
+            "brass",
+            "copper",
+            "lcuzn20",
+            "dong",
+            "hop_kim_dong",
+            "hop_kim_dong_lcuzn20",
+            "hop_kim_dong_lcuzn20_tcvn_1659_75",
+        ),
+    },
+}
+
+
+def _normalize_preset_token(raw: str) -> str:
+    """Normalize a preset name or Vietnamese material string to lowercase ASCII snake_case."""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    text = text.replace("đ", "d").replace("Đ", "D")
+    decomposed = unicodedata.normalize("NFKD", text)
+    ascii_only = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return re.sub(r"[^a-z0-9]+", "_", ascii_only.lower()).strip("_")
+
+
+def _build_material_preset_alias_map() -> tuple[dict[str, str], dict[str, str]]:
+    snake_map: dict[str, str] = {}
+    compact_map: dict[str, str] = {}
+    for canonical, spec in MATERIAL_PART_TEMPLATE_PRESETS.items():
+        tokens = {
+            canonical,
+            _normalize_preset_token(spec["filename"].removesuffix(".ipt")),
+            _normalize_preset_token(spec["material"]),
+            *(_normalize_preset_token(alias) for alias in spec.get("aliases", ())),
+        }
+        for tok in tokens:
+            if not tok:
+                continue
+            snake_map[tok] = canonical
+            compact_map[tok.replace("_", "")] = canonical
+    return snake_map, compact_map
+
+
+_MATERIAL_PRESET_SNAKE_MAP, _MATERIAL_PRESET_COMPACT_MAP = _build_material_preset_alias_map()
 
 _IGNORED_TEMPLATE_SUBDIRS = {"oldversions"}
 
@@ -569,6 +746,137 @@ def resolve_metric_templates(
         "notes": notes,
         "drawing_template_override": override_applied,
         "fallback_used": fallback_used,
+    }
+
+
+def resolve_material_part_template(
+    preset: str,
+    app: Any = None,
+    template_dir: str | Path | None = None,
+) -> dict[str, Any]:
+    """Resolve one of the 12 company Metric `.ipt` material templates with safe fallback.
+
+    Maps normalized aliases (e.g. ``c45``, ``al6061``, ``nhom_6061``, ``sus304_ong``,
+    ``hk_dong``, ``brass``, ``sheet_metal``) to the company `.ipt` file inside
+    ``template_dir`` (or ``INV_TEMPLATE_DIR`` / ``app.FileOptions.TemplatesPath``).
+    If the requested preset `.ipt` does not exist, falls back safely to ``Standard.ipt``
+    (or ``Sheet Metal.ipt`` for ``sheet_metal``) with ``fallback_used=True`` and a warning.
+    """
+    token = _normalize_preset_token(preset)
+    canonical = _MATERIAL_PRESET_SNAKE_MAP.get(token) or _MATERIAL_PRESET_COMPACT_MAP.get(
+        token.replace("_", "")
+    )
+    if canonical is None:
+        valid = ", ".join(MATERIAL_PART_TEMPLATE_PRESETS.keys())
+        raise ValueError(
+            f"Unknown material part template preset '{preset}'. Supported presets: {valid}."
+        )
+
+    spec = MATERIAL_PART_TEMPLATE_PRESETS[canonical]
+    expected_filename = str(spec["filename"])
+    is_sheet_metal = canonical == "sheet_metal"
+
+    root_path: Path | None = None
+    if template_dir is not None:
+        root_path = Path(os.path.expandvars(str(template_dir))).expanduser()
+    else:
+        env_dir = os.environ.get("INV_TEMPLATE_DIR", "").strip()
+        if env_dir:
+            root_path = Path(os.path.expandvars(env_dir)).expanduser()
+        elif app is not None:
+            file_options = getattr(app, "FileOptions", None)
+            raw_path = getattr(file_options, "TemplatesPath", None) if file_options is not None else None
+            if raw_path:
+                root_path = Path(str(raw_path))
+
+    search_dirs = _template_search_dirs(root_path) if root_path is not None else []
+    found: Path | None = None
+    for directory in search_dirs:
+        found = _find_named_file(directory, (expected_filename,))
+        if found is not None:
+            break
+
+    if found is not None:
+        return {
+            "ok": True,
+            "preset": canonical,
+            "requested_preset": str(preset),
+            "filename": expected_filename,
+            "template_path": str(found),
+            "material": spec["material"],
+            "density_g_cm3": spec["density_g_cm3"],
+            "subtype": spec["subtype"],
+            "sheet_metal": is_sheet_metal,
+            "fallback_used": False,
+            "fallback_target": None,
+            "warning": None,
+            "templates_root": str(root_path) if root_path is not None else None,
+        }
+
+    # Safe fallback to Standard.ipt (or Sheet Metal.ipt for sheet_metal)
+    fallback_key = "sheet_metal" if is_sheet_metal else "part"
+    fallback_default_name = "Sheet Metal.ipt" if is_sheet_metal else "Standard.ipt"
+    fallback_candidates = (fallback_default_name,) + EXACT_METRIC_TEMPLATE_CANDIDATES[fallback_key]
+
+    fallback_path: Path | None = None
+    for candidate_name in fallback_candidates:
+        for directory in search_dirs:
+            fallback_path = _find_named_file(directory, (candidate_name,))
+            if fallback_path is not None:
+                break
+        if fallback_path is not None:
+            break
+
+    if fallback_path is None and template_dir is None:
+        metric_info = resolve_metric_templates(
+            app=app,
+            templates_root=root_path,
+            allow_public_fallback=True,
+        )
+        raw_fallback = (metric_info.get("templates") or {}).get(fallback_key)
+        if raw_fallback:
+            fallback_path = Path(raw_fallback)
+
+    root_label = str(root_path) if root_path is not None else "<unresolved templates directory>"
+    if fallback_path is not None:
+        warning = (
+            f"Material preset template '{expected_filename}' (preset='{canonical}') was not found in "
+            f"'{root_label}'; falling back to '{fallback_path.name}'."
+        )
+        return {
+            "ok": True,
+            "preset": canonical,
+            "requested_preset": str(preset),
+            "filename": expected_filename,
+            "template_path": str(fallback_path),
+            "material": spec["material"],
+            "density_g_cm3": spec["density_g_cm3"],
+            "subtype": spec["subtype"],
+            "sheet_metal": is_sheet_metal,
+            "fallback_used": True,
+            "fallback_target": fallback_path.name,
+            "warning": warning,
+            "templates_root": str(root_path) if root_path is not None else None,
+        }
+
+    warning = (
+        f"Material preset template '{expected_filename}' (preset='{canonical}') and fallback "
+        f"'{fallback_default_name}' were not found in '{root_label}'."
+    )
+    return {
+        "ok": False,
+        "preset": canonical,
+        "requested_preset": str(preset),
+        "filename": expected_filename,
+        "template_path": None,
+        "material": spec["material"],
+        "density_g_cm3": spec["density_g_cm3"],
+        "subtype": spec["subtype"],
+        "sheet_metal": is_sheet_metal,
+        "fallback_used": True,
+        "fallback_target": fallback_default_name,
+        "warning": warning,
+        "templates_root": str(root_path) if root_path is not None else None,
     }
 
 

@@ -36,6 +36,7 @@ try:
         iter_com_collection,
         mm_to_cm,
         rad_to_deg,
+        resolve_material_part_template,
         resolve_metric_templates,
         silent_operation,
     )
@@ -79,6 +80,7 @@ except ImportError:
         iter_com_collection,
         mm_to_cm,
         rad_to_deg,
+        resolve_material_part_template,
         resolve_metric_templates,
         silent_operation,
     )
@@ -498,17 +500,32 @@ def new_metric_part(
     *,
     template_path: str | Path | None = None,
     sheet_metal: bool = False,
+    material_preset: str | None = None,
     create_visible: bool = True,
 ) -> tuple[Any, dict[str, Any]]:
     """Create a new Metric Autodesk Inventor PartDocument (.ipt) confirming MMGS units."""
+    effective_sheet_metal = bool(sheet_metal)
+    preset_info: dict[str, Any] | None = None
+
     if template_path is not None:
         resolved = Path(os.path.expandvars(str(template_path))).expanduser().resolve()
         if not resolved.is_file():
             raise FileNotFoundError(f"Requested part template does not exist: {resolved}")
         chosen_template = str(resolved)
+    elif material_preset is not None and str(material_preset).strip():
+        preset_info = resolve_material_part_template(material_preset, app=app)
+        if preset_info.get("preset") == "sheet_metal":
+            effective_sheet_metal = True
+        chosen = preset_info.get("template_path")
+        if not chosen:
+            raise FileNotFoundError(
+                preset_info.get("warning")
+                or f"Material preset template '{material_preset}' could not be resolved."
+            )
+        chosen_template = str(chosen)
     else:
         tpl_info = resolve_metric_templates(app)
-        key = "sheet_metal" if sheet_metal else "part"
+        key = "sheet_metal" if effective_sheet_metal else "part"
         chosen = (tpl_info.get("templates") or {}).get(key)
         if not chosen:
             raise FileNotFoundError(
@@ -524,15 +541,21 @@ def new_metric_part(
         )
 
     units = ensure_mmgs_units(doc)
-    meta = {
+    meta: dict[str, Any] = {
         "ok": True,
         "document_type": "Part",
         "display_name": str(getattr(doc, "DisplayName", "") or ""),
         "full_file_name": str(getattr(doc, "FullFileName", "") or ""),
         "template_path": chosen_template,
-        "sheet_metal": bool(sheet_metal),
+        "sheet_metal": effective_sheet_metal,
+        "material_preset": preset_info["preset"] if preset_info is not None else None,
         "units": units,
     }
+    if preset_info is not None:
+        meta["material_template"] = preset_info
+        meta["fallback_used"] = bool(preset_info.get("fallback_used", False))
+        if preset_info.get("warning"):
+            meta["warning"] = preset_info["warning"]
     return doc, meta
 
 

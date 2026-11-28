@@ -79,6 +79,7 @@ except ImportError:
 _CM_TO_MM = cm_to_mm(1.0)  # 10.0
 _CM2_TO_MM2 = _CM_TO_MM ** 2  # 100.0
 _CM3_TO_MM3 = _CM_TO_MM ** 3  # 1000.0
+_CM4_TO_MM4 = _CM_TO_MM ** 4  # 10000.0
 _CM3_TO_M3 = 1e-6
 _KG_TO_G = 1000.0
 _KGCM2_TO_KGMM2 = _CM_TO_MM ** 2  # 100.0
@@ -1488,6 +1489,203 @@ def check_tolerance_fit(
     }
 
 
+# ---------------------------------------------------------------------------
+# 8. Cross-Section Area & Principal Moments of Inertia (Headless VBA Port)
+# ---------------------------------------------------------------------------
+
+
+def _read_principal_moments_cm4(region_props: Any) -> list[float]:
+    """Read PrincipalMomentsOfInertia (Ix, Iy, Iz) in cm^4 from Inventor RegionProperties."""
+    raw = getattr(region_props, "PrincipalMomentsOfInertia", None)
+    if raw is not None and not callable(raw) and isinstance(raw, (list, tuple)) and len(raw) >= 3:
+        vals = [float(raw[0]), float(raw[1]), float(raw[2])]
+        if all(math.isfinite(v) for v in vals):
+            return vals
+
+    vals = _call_out_doubles(region_props, "PrincipalMomentsOfInertia", 3)
+    if vals is not None and len(vals) >= 3:
+        return vals[:3]
+
+    raise RuntimeError("Failed to read RegionProperties.PrincipalMomentsOfInertia from sketch profile.")
+
+
+def measure_section_properties(
+    app: Any,
+    doc: Any,
+    *,
+    face_spec: Mapping[str, Any] | None = None,
+    face: Any = None,
+    write_custom_properties: bool = False,
+) -> dict[str, Any]:
+    """Measure cross-section area and principal moments of inertia on a planar B-Rep face.
+
+    Headless port of ``find area moment of inertia.txt`` (no ``CommandManager.Pick``,
+    no ``MsgBox``, no ``AppUndoCmd``):
+    1. Resolves a single planar face via ``face`` or ``face_spec``.
+    2. Creates a temporary ``PlanarSketch`` on that face (with ``UseFaceEdges=True`` or
+       projected face edges), calls ``Profiles.AddForSolid()``, and reads
+       ``RegionProperties.Area`` (``cm^2`` & ``mm^2``) plus ``PrincipalMomentsOfInertia``
+       (``Ix``, ``Iy``, ``Iz`` in ``cm^4`` & ``mm^4``).
+    3. Unconditionally cleans up the temporary sketch and aborts its measurement transaction
+       inside ``finally`` so zero orphan sketches remain.
+    4. AFTER cleanup, when ``write_custom_properties=True``, writes ``Section_Ix`` and
+       ``Section_Iy`` (formatted ``"<val:.3f> cm^4"``) to ``Inventor User Defined Properties``
+       via ``inv_document_data.set_custom_properties``.
+    """
+    part_doc, comp_def = get_active_part_document(app, doc=doc)
+
+    target_face: Any = None
+    face_meta: dict[str, Any] = {}
+    if face is not None:
+        target_face = face
+        raw_surface_type = getattr(target_face, "SurfaceType", None)
+        if raw_surface_type is not None and int(raw_surface_type) != int(SurfaceTypeEnum.kPlaneSurface):
+            raise ValueError(
+                f"Section properties require a planar B-Rep face; got SurfaceType={raw_surface_type}."
+            )
+        try:
+            desc = describe_face(target_face)
+            face_meta = {
+                "source": "direct_face",
+                "descriptor": {k: v for k, v in desc.items() if k not in {"face", "body"}},
+            }
+        except Exception:
+            face_meta = {"source": "direct_face"}
+    elif face_spec is not None:
+        spec = dict(face_spec)
+        spec.setdefault("surface_type", "plane")
+        descriptors, _errs = iter_model_faces(part_doc)
+        matched, _rej = filter_faces(descriptors, **spec)
+        if not matched:
+            raise LookupError(f"No planar B-Rep face matched face_spec={spec!r}.")
+        if len(matched) > 1:
+            raise ValueError(
+                f"Ambiguous face_spec={spec!r}: matched {len(matched)} planar faces. "
+                "Narrow normal/target_x/y/z_mm/area filters to select exactly one face."
+            )
+        first = matched[0]
+        target_face = first["face"]
+        face_meta = {
+            "source": "face_spec",
+            "descriptor": {k: v for k, v in first.items() if k not in {"face", "body"}},
+        }
+    else:
+        raise ValueError("Specify either 'face' or 'face_spec' to resolve a planar face.")
+
+    sketches_col = getattr(comp_def, "Sketches", None)
+    if sketches_col is None:
+        raise RuntimeError("PartComponentDefinition does not expose Sketches collection.")
+
+    txn_mgr = getattr(app, "TransactionManager", None) if app is not None else None
+    txn: Any = None
+    temp_sketch: Any = None
+    temp_sketch_deleted = False
+    transaction_aborted = False
+    used_face_edges = False
+    projected_edge_count = 0
+
+    try:
+        if txn_mgr is not None:
+            txn = txn_mgr.StartTransaction(part_doc, "Measure Section Properties (Temp)")
+
+        try:
+            temp_sketch = sketches_col.Add(target_face, True)
+            used_face_edges = True
+        except TypeError:
+            temp_sketch = sketches_col.Add(target_face)
+            used_face_edges = False
+
+        if not used_face_edges:
+            project_fn = getattr(temp_sketch, "AddByProjectingEntity", None)
+            face_edges = getattr(target_face, "Edges", None)
+            if callable(project_fn) and face_edges is not None:
+                for _e_idx, edge in iter_com_collection(face_edges):
+                    project_fn(edge)
+                    projected_edge_count += 1
+
+        profiles = getattr(temp_sketch, "Profiles", None)
+        if profiles is None:
+            raise RuntimeError("Temporary PlanarSketch does not expose Profiles collection.")
+
+        profile = profiles.AddForSolid()
+        region = getattr(profile, "RegionProperties", None)
+        if region is None:
+            raise RuntimeError("Sketch Profile does not expose RegionProperties.")
+
+        area_cm2 = float(getattr(region, "Area"))
+        if not math.isfinite(area_cm2) or area_cm2 < 0.0:
+            raise RuntimeError(f"Invalid cross-section Area returned by RegionProperties: {area_cm2!r}")
+
+        ix_cm4, iy_cm4, iz_cm4 = _read_principal_moments_cm4(region)
+    finally:
+        if temp_sketch is not None:
+            delete_fn = getattr(temp_sketch, "Delete", None)
+            if callable(delete_fn):
+                try:
+                    delete_fn()
+                    temp_sketch_deleted = True
+                except Exception:
+                    pass
+        if txn is not None:
+            try:
+                txn.Abort()
+                transaction_aborted = True
+            except Exception:
+                pass
+
+    area_mm2 = area_cm2 * _CM2_TO_MM2
+    ix_mm4 = ix_cm4 * _CM4_TO_MM4
+    iy_mm4 = iy_cm4 * _CM4_TO_MM4
+    iz_mm4 = iz_cm4 * _CM4_TO_MM4
+
+    custom_props_result: dict[str, Any] | None = None
+    custom_props_written = False
+    if write_custom_properties:
+        try:
+            from inv_document_data import set_custom_properties
+        except ImportError:
+            from .inv_document_data import set_custom_properties  # type: ignore[no-redef]
+
+        custom_payload = {
+            "Section_Ix": f"{ix_cm4:.3f} cm^4",
+            "Section_Iy": f"{iy_cm4:.3f} cm^4",
+        }
+        custom_props_result = set_custom_properties(
+            part_doc,
+            custom_payload,
+            app=app,
+            property_set="Inventor User Defined Properties",
+        )
+        custom_props_written = bool(custom_props_result.get("ok"))
+
+    overall_ok = (not write_custom_properties) or custom_props_written
+    return {
+        "ok": overall_ok,
+        "status": "pass" if overall_ok else "warn",
+        "document_name": str(getattr(part_doc, "DisplayName", "") or ""),
+        "face": face_meta,
+        "area_cm2": _round(area_cm2, 6),
+        "area_mm2": _round(area_mm2, 6),
+        "ix_cm4": _round(ix_cm4, 6),
+        "iy_cm4": _round(iy_cm4, 6),
+        "iz_cm4": _round(iz_cm4, 6),
+        "ix_mm4": _round(ix_mm4, 6),
+        "iy_mm4": _round(iy_mm4, 6),
+        "iz_mm4": _round(iz_mm4, 6),
+        "principal_moments_cm4": [_round(ix_cm4, 6), _round(iy_cm4, 6), _round(iz_cm4, 6)],
+        "principal_moments_mm4": [_round(ix_mm4, 6), _round(iy_mm4, 6), _round(iz_mm4, 6)],
+        "sketch_method": "use_face_edges" if used_face_edges else "projected_edges",
+        "projected_edge_count": projected_edge_count,
+        "cleanup": {
+            "temp_sketch_deleted": temp_sketch_deleted,
+            "transaction_aborted": transaction_aborted,
+        },
+        "write_custom_properties": bool(write_custom_properties),
+        "custom_properties_written": custom_props_written,
+        "custom_properties": custom_props_result,
+    }
+
+
 __all__ = [
     "check_tolerance_fit",
     "collect_bounding_box",
@@ -1498,5 +1696,6 @@ __all__ = [
     "measure_angle",
     "measure_distance",
     "measure_part",
+    "measure_section_properties",
     "validate_hole_positions",
 ]

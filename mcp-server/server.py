@@ -96,6 +96,7 @@ from inv_measure import (  # noqa: E402
     measure_angle,
     measure_distance,
     measure_part,
+    measure_section_properties,
 )
 from inv_document_data import (  # noqa: E402
     activate_configuration,
@@ -109,6 +110,7 @@ from inv_document_data import (  # noqa: E402
     set_parameter,
     set_properties,
     set_tcvn_metadata,
+    sync_browser_display_names,
 )
 from inv_appearance import (  # noqa: E402
     get_appearance,
@@ -564,6 +566,7 @@ def inv_check_sketch_quality(
 def inv_new_document(
     doc_type: str = "part",
     template_path: str | None = None,
+    material_preset: str | None = None,
     create_visible: bool = True,
 ) -> dict[str, Any]:
     """Create a new Metric Autodesk Inventor document (.ipt/.iam/.idw/.dwg) confirming MMGS units."""
@@ -575,6 +578,7 @@ def inv_new_document(
                 app,
                 template_path=template_path,
                 sheet_metal=(key in {"sheet_metal", "sheetmetal"}),
+                material_preset=material_preset,
                 create_visible=create_visible,
             )
             return meta
@@ -1223,6 +1227,44 @@ def inv_measure_part(
         )
     except Exception as exc:
         return {"ok": False, "status": "blocked", **classify_session_error(exc)}
+
+
+def inv_sync_browser_names(
+    mode: str = "part_subject",
+    rebuild: bool = False,
+    active_only: bool = False,
+) -> dict[str, Any]:
+    """Synchronize Inventor browser DisplayName values from iProperties (part_subject or stock_part)."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        mode_key = str(mode or "part_subject").strip().lower()
+        target_doc = _require_active_document(app) if (active_only or mode_key == "stock_part") else None
+        return sync_browser_display_names(
+            app,
+            doc=target_doc,
+            mode=mode_key,
+            rebuild=rebuild,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_measure_section_properties(
+    face_spec: dict[str, Any],
+    write_custom_properties: bool = False,
+) -> dict[str, Any]:
+    """Measure planar cross-section area and principal moments of inertia with guaranteed temp-sketch cleanup."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        part_doc, _comp_def = get_active_part_document(app)
+        return measure_section_properties(
+            app,
+            part_doc,
+            face_spec=face_spec,
+            write_custom_properties=write_custom_properties,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
 
 
 def inv_bounding_box(
@@ -2657,6 +2699,14 @@ def build_registry() -> ToolRegistry:
                         "type": ["string", "null"],
                         "description": "Optional explicit template file path overriding Metric template discovery.",
                     },
+                    "material_preset": {
+                        "type": ["string", "null"],
+                        "description": (
+                            "Optional company .ipt material preset (e.g. standard, sheet_metal, c45, ct38, "
+                            "40cr, 40crmo, 65mn, sus304_tam, sus304_ong, nhom_5052, al5052, nhom_6061, al6061, "
+                            "hk_dong, brass, copper). Ignored when template_path is explicitly provided."
+                        ),
+                    },
                     "create_visible": {
                         "type": "boolean",
                         "default": True,
@@ -2665,7 +2715,7 @@ def build_registry() -> ToolRegistry:
                 },
                 "additionalProperties": False,
             },
-            keywords=("new", "document", "part", "ipt", "template", "metric", "mmgs"),
+            keywords=("new", "document", "part", "ipt", "template", "metric", "mmgs", "material", "preset"),
             min_major=25,
             effect="write",
             handler=inv_new_document,
@@ -3973,6 +4023,80 @@ def build_registry() -> ToolRegistry:
             min_major=25,
             effect="write",
             handler=inv_build_from_spec,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_sync_browser_names",
+            category="documents",
+            summary="Synchronize browser DisplayName values from Part Number / Subject or Stock Number / Part Number.",
+            description=(
+                "Headless port of legacy browser rename utilities. In 'part_subject' mode, formats "
+                "'<Part Number> (<Subject>)' across open or active documents. In 'stock_part' mode, "
+                "iterates AllReferencedDocuments on an assembly (or active doc), sets "
+                "'<Stock Number> - <Part Number>', and optionally triggers Rebuild()."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "mode": {
+                        "type": "string",
+                        "enum": ["part_subject", "stock_part"],
+                        "default": "part_subject",
+                        "description": "DisplayName sync format mode.",
+                    },
+                    "rebuild": {
+                        "type": "boolean",
+                        "default": False,
+                        "description": "Call Rebuild() after updating DisplayName values.",
+                    },
+                    "active_only": {
+                        "type": "boolean",
+                        "default": False,
+                        "description": "Restrict 'part_subject' mode to the active document instead of all open documents.",
+                    },
+                },
+                "additionalProperties": False,
+            },
+            keywords=("browser", "display_name", "sync", "rename", "part_number", "subject", "stock_number", "assembly"),
+            min_major=25,
+            effect="write",
+            handler=inv_sync_browser_names,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_measure_section_properties",
+            category="metrology",
+            summary="Measure planar face cross-section Area and PrincipalMomentsOfInertia (Ix, Iy, Iz) headlessly.",
+            description=(
+                "Resolves a single planar face via face_spec, creates a temporary PlanarSketch to evaluate "
+                "Profile.RegionProperties Area (cm^2 & mm^2) and PrincipalMomentsOfInertia (cm^4 & mm^4), "
+                "always cleans up the temporary sketch/transaction in finally, and optionally writes "
+                "Section_Ix and Section_Iy to Inventor User Defined Properties."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["face_spec"],
+                "properties": {
+                    "face_spec": {
+                        "type": "object",
+                        "description": "Geometric face filter selecting exactly one planar B-Rep face.",
+                    },
+                    "write_custom_properties": {
+                        "type": "boolean",
+                        "default": False,
+                        "description": "Write Section_Ix and Section_Iy ('<val:.3f> cm^4') to User Defined Properties after cleanup.",
+                    },
+                },
+                "additionalProperties": False,
+            },
+            keywords=("section", "inertia", "moment", "area", "region", "planar", "face", "ix", "iy", "metrology"),
+            min_major=25,
+            effect="write",
+            handler=inv_measure_section_properties,
         )
     )
 

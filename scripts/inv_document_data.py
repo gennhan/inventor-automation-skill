@@ -352,9 +352,17 @@ _SUMMARY_INFO_PROP_IDS: dict[str, int] = {
     "revision number": 9,
 }
 
+_DESIGN_TRACKING_PROP_IDS: dict[str, int] = {
+    "part number": 5,
+    "project": 7,
+    "material": 20,
+    "description": 29,
+    "stock number": 55,
+}
+
 
 def _find_property_in_set(prop_set: Any, prop_name: str) -> Any | None:
-    """Find a Property inside a PropertySet (Item(name), 1-based scan, then Summary Info ItemByPropId)."""
+    """Find a Property inside a PropertySet (Item(name), 1-based scan, then ItemByPropId fallback)."""
     item_fn = getattr(prop_set, "Item", None)
     if callable(item_fn):
         try:
@@ -371,19 +379,26 @@ def _find_property_in_set(prop_set: Any, prop_name: str) -> Any | None:
         if pname.lower() == target_lower or pdisp.lower() == target_lower:
             return prop
 
-    prop_id = _SUMMARY_INFO_PROP_IDS.get(target_lower)
+    ps_name = str(getattr(prop_set, "Name", "") or "").lower()
+    ps_internal = str(getattr(prop_set, "InternalName", "") or "").upper()
+    prop_id: int | None = None
+    if ps_name == PROPERTY_SET_SUMMARY_NAME.lower() or ps_internal == PROPERTY_SET_SUMMARY_FMTID:
+        prop_id = _SUMMARY_INFO_PROP_IDS.get(target_lower)
+    elif (
+        ps_name == PROPERTY_SET_DESIGN_TRACKING_NAME.lower()
+        or ps_internal == PROPERTY_SET_DESIGN_TRACKING_FMTID
+    ):
+        prop_id = _DESIGN_TRACKING_PROP_IDS.get(target_lower)
+
     if prop_id is not None:
-        ps_name = str(getattr(prop_set, "Name", "") or "").lower()
-        ps_internal = str(getattr(prop_set, "InternalName", "") or "").upper()
-        if ps_name == PROPERTY_SET_SUMMARY_NAME.lower() or ps_internal == PROPERTY_SET_SUMMARY_FMTID:
-            by_id_fn = getattr(prop_set, "ItemByPropId", None)
-            if callable(by_id_fn):
-                try:
-                    prop = by_id_fn(prop_id)
-                    if prop is not None:
-                        return prop
-                except Exception:
-                    pass
+        by_id_fn = getattr(prop_set, "ItemByPropId", None)
+        if callable(by_id_fn):
+            try:
+                prop = by_id_fn(prop_id)
+                if prop is not None:
+                    return prop
+            except Exception:
+                pass
     return None
 
 
@@ -1533,6 +1548,237 @@ def create_configuration(
     }
 
 
+# ---------------------------------------------------------------------------
+# 4. Headless Browser DisplayName Synchronization (VBA / iLogic Ports)
+# ---------------------------------------------------------------------------
+
+
+def _read_text_property(doc: Any, name: str, property_set: str) -> str:
+    info = read_property(doc, name, property_set=property_set)
+    val = info.get("value")
+    if val is None:
+        return ""
+    return str(val).strip()
+
+
+def _deduplicate_docs(docs: Sequence[Any]) -> list[Any]:
+    unique: list[Any] = []
+    seen_ids: set[int] = set()
+    seen_paths: set[str] = set()
+    for d in docs:
+        if d is None:
+            continue
+        obj_id = id(d)
+        full_path = str(getattr(d, "FullFileName", "") or "").strip().lower()
+        if obj_id in seen_ids or (full_path and full_path in seen_paths):
+            continue
+        seen_ids.add(obj_id)
+        if full_path:
+            seen_paths.add(full_path)
+        unique.append(d)
+    return unique
+
+
+def sync_browser_display_names(
+    app: Any,
+    doc: Any = None,
+    *,
+    mode: str = "part_subject",
+    rebuild: bool = False,
+) -> dict[str, Any]:
+    """Synchronize Inventor browser ``DisplayName`` values headlessly from model iProperties.
+
+    Ports legacy VBA/iLogic utilities without UI dialogs:
+    - ``mode="part_subject"`` (ports ``Sub Update_Browser.txt``): formats
+      ``"<Part Number> (<Subject>)"`` (falling back gracefully to ``"<Part Number>"`` when
+      ``Subject`` is empty) across target ``doc`` (plus its referenced documents, if any) or
+      open ``app.Documents``.
+    - ``mode="stock_part"`` (ports ``rules for assembly inventor.txt``): iterates
+      ``AllReferencedDocuments`` on an assembly (or target ``doc`` directly when no referenced
+      documents exist), sets ``DisplayName = "<Stock Number> - <Part Number>"``, and optionally
+      calls ``Rebuild()`` when ``rebuild=True``.
+    """
+    mode_key = str(mode or "part_subject").strip().lower()
+    if mode_key not in {"part_subject", "stock_part"}:
+        raise ValueError(
+            f"Unsupported browser display name sync mode '{mode}'. Expected 'part_subject' or 'stock_part'."
+        )
+
+    targets: list[Any] = []
+    rebuild_target: Any = doc if doc is not None else getattr(app, "ActiveDocument", None)
+
+    if mode_key == "part_subject":
+        if doc is not None:
+            targets.append(doc)
+            all_refs = getattr(doc, "AllReferencedDocuments", None)
+            if all_refs is not None and int(getattr(all_refs, "Count", 0)) > 0:
+                for _idx, ref_doc in iter_com_collection(all_refs):
+                    targets.append(ref_doc)
+        else:
+            docs_col = getattr(app, "Documents", None) if app is not None else None
+            if docs_col is not None and int(getattr(docs_col, "Count", 0)) > 0:
+                for _idx, open_doc in iter_com_collection(docs_col):
+                    targets.append(open_doc)
+            elif rebuild_target is not None:
+                targets.append(rebuild_target)
+        targets = _deduplicate_docs(targets)
+        if not targets:
+            raise RuntimeError(
+                "No target or open Autodesk Inventor documents available for browser display name sync."
+            )
+    else:
+        if rebuild_target is None:
+            raise RuntimeError(
+                "No target or active Autodesk Inventor document available for 'stock_part' browser sync."
+            )
+        all_refs = getattr(rebuild_target, "AllReferencedDocuments", None)
+        if all_refs is not None and int(getattr(all_refs, "Count", 0)) > 0:
+            for _idx, ref_doc in iter_com_collection(all_refs):
+                targets.append(ref_doc)
+            targets = _deduplicate_docs(targets)
+        else:
+            targets = [rebuild_target]
+
+    entries: list[dict[str, Any]] = []
+    errors: list[str] = []
+    updated_count = 0
+    unchanged_count = 0
+    skipped_count = 0
+
+    for target_doc in targets:
+        old_name = str(getattr(target_doc, "DisplayName", "") or "")
+        full_file_name = str(getattr(target_doc, "FullFileName", "") or "")
+        part_number = _read_text_property(target_doc, "Part Number", PROPERTY_SET_DESIGN_TRACKING_NAME)
+
+        if mode_key == "part_subject":
+            subject = _read_text_property(target_doc, "Subject", PROPERTY_SET_SUMMARY_NAME)
+            stock_number = ""
+            if part_number and subject:
+                new_name = f"{part_number} ({subject})"
+            elif part_number:
+                new_name = part_number
+            elif subject:
+                new_name = subject
+            else:
+                new_name = ""
+            empty_reason = "Part Number and Subject are both empty."
+        else:
+            subject = ""
+            stock_number = _read_text_property(
+                target_doc, "Stock Number", PROPERTY_SET_DESIGN_TRACKING_NAME
+            )
+            if stock_number and part_number:
+                new_name = f"{stock_number} - {part_number}"
+            elif part_number:
+                new_name = part_number
+            elif stock_number:
+                new_name = stock_number
+            else:
+                new_name = ""
+            empty_reason = "Stock Number and Part Number are both empty."
+
+        if not new_name:
+            skipped_count += 1
+            entries.append(
+                {
+                    "old_display_name": old_name,
+                    "new_display_name": old_name,
+                    "full_file_name": full_file_name,
+                    "part_number": part_number,
+                    "subject": subject if mode_key == "part_subject" else None,
+                    "stock_number": stock_number if mode_key == "stock_part" else None,
+                    "action": "skipped",
+                    "reason": empty_reason,
+                }
+            )
+            continue
+
+        if old_name == new_name:
+            unchanged_count += 1
+            entries.append(
+                {
+                    "old_display_name": old_name,
+                    "new_display_name": new_name,
+                    "full_file_name": full_file_name,
+                    "part_number": part_number,
+                    "subject": subject if mode_key == "part_subject" else None,
+                    "stock_number": stock_number if mode_key == "stock_part" else None,
+                    "action": "unchanged",
+                }
+            )
+            continue
+
+        try:
+            def _assign_display_name(d: Any = target_doc, val: str = new_name) -> None:
+                d.DisplayName = val
+
+            if app is not None and getattr(app, "TransactionManager", None) is not None:
+                with inventor_transaction(app, target_doc, "Sync Browser DisplayName"):
+                    _assign_display_name()
+            else:
+                _assign_display_name()
+
+            readback_name = str(getattr(target_doc, "DisplayName", "") or "")
+            updated_count += 1
+            entries.append(
+                {
+                    "old_display_name": old_name,
+                    "new_display_name": readback_name,
+                    "full_file_name": full_file_name,
+                    "part_number": part_number,
+                    "subject": subject if mode_key == "part_subject" else None,
+                    "stock_number": stock_number if mode_key == "stock_part" else None,
+                    "action": "updated",
+                    "verified": readback_name == new_name,
+                }
+            )
+        except Exception as exc:
+            msg = f"Failed to update DisplayName for '{old_name or full_file_name}': {exc}"
+            errors.append(msg)
+            entries.append(
+                {
+                    "old_display_name": old_name,
+                    "new_display_name": old_name,
+                    "full_file_name": full_file_name,
+                    "action": "failed",
+                    "error": str(exc),
+                }
+            )
+
+    rebuild_executed = False
+    if rebuild:
+        rebuild_docs = [rebuild_target] if rebuild_target is not None else list(targets)
+        for rdoc in _deduplicate_docs(rebuild_docs):
+            try:
+                rebuild_fn = getattr(rdoc, "Rebuild", None)
+                if callable(rebuild_fn):
+                    rebuild_fn()
+                    rebuild_executed = True
+                else:
+                    if _update_doc(rdoc):
+                        rebuild_executed = True
+            except Exception as exc:
+                errors.append(
+                    f"Rebuild failed on '{getattr(rdoc, 'DisplayName', '')}': {exc}"
+                )
+
+    ok = len(errors) == 0
+    return {
+        "ok": ok,
+        "status": "pass" if ok else "fail",
+        "mode": mode_key,
+        "processed_count": len(entries),
+        "updated_count": updated_count,
+        "unchanged_count": unchanged_count,
+        "skipped_count": skipped_count,
+        "error_count": len(errors),
+        "rebuild_requested": bool(rebuild),
+        "rebuild_executed": rebuild_executed,
+        "documents": entries,
+        "errors": errors,
+    }
+
+
 __all__ = [
     "PROPERTY_SET_ALIASES",
     "PROPERTY_TYPES",
@@ -1550,5 +1796,6 @@ __all__ = [
     "set_parameter",
     "set_properties",
     "set_tcvn_metadata",
+    "sync_browser_display_names",
     "update_dimension_mm",
 ]
