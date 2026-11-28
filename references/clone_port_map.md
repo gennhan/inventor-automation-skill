@@ -165,21 +165,25 @@ Completed and unit-tested with 100% TypeLib-verified COM signatures (`{D98A091D-
 
 ### Phase 2: 2D Engineering Drawings, GD&T, and Tolerance Extraction
 
+> **Blueprint Reference:** See `references/company_template_vba_spec.md` for the 12-template `.ipt` material preset matrix, the `TTCN-Arial - Inventor 2021.idw` master drawing contract (`TCVN` standard, `FirstAngleProjection=True`, `KV` border, Arial `TCVN` text styles, 5 sheets/TitleBlock pairs, and critical `Document='model'` `<SUBJECT>`/`<PART NUMBER>`/`<PROJECT>`/`<MATERIAL>`/`<DESCRIPTION>` iProperty mapping), VBA automation port specs, and the 4-item Phase 1 live-test polish backlog to apply at the start of Phase 2A. Legacy signature-folder templates and stock `ISO.idw` defaults are deprecated in favor of `TTCN-Arial - Inventor 2021.idw` (overridable via `INV_DRAWING_TEMPLATE`).
+
 | Source SolidWorks Module | Planned Inventor Module | Key Inventor API Mechanics |
 | :--- | :--- | :--- |
-| `scripts/drawing_spec.py` | `scripts/inv_drawing_spec.py` | TCVN/ISO drawing specification contract (sheet size, scale, First-Angle projection, view layout, dimensions, GD&T). |
-| `scripts/sw_drawing.py` + `sw_drawing_native.py` | `scripts/inv_drawing.py` | `DrawingDocument` from `ISO.idw`/`ISO.dwg` or `INV_DRAWING_TEMPLATE`, `DrawingViews.AddBaseView` / `AddProjectedView` / `AddSectionView`, `GeneralDimensions`, `Centerlines`, `HoleTables`. |
-| `scripts/sw_drawing_package.py` | `scripts/inv_drawing_package.py` | End-to-end 3D-to-2D package generator enforcing `references/tcvn_mechanical.md` (First-Angle, MMGS, title block iProperties, PDF export). |
+| `scripts/drawing_spec.py` | `scripts/inv_drawing_spec.py` | TCVN/ISO drawing specification contract (sheet size, scale, First-Angle projection, Y-up `BaseView` mapping, view layout, dimensions, GD&T). |
+| `scripts/sw_drawing.py` + `sw_drawing_native.py` | `scripts/inv_drawing.py` | `DrawingDocument` from `TTCN-Arial - Inventor 2021.idw` (or `INV_DRAWING_TEMPLATE`), `DrawingViews.AddBaseView` / `AddProjectedView` / `AddSectionView`, `GeneralDimensions`, `Centerlines`, `HoleTables`, sheet auto-naming (`Stock Number-Part Number`), and `inv_format_parts_list_tcvn` (`MODIFY_BK` port). |
+| `scripts/sw_drawing_package.py` | `scripts/inv_drawing_package.py` | End-to-end 3D-to-2D package generator enforcing `references/tcvn_mechanical.md` and `references/company_template_vba_spec.md` (First-Angle, MMGS, model `Subject`/title-block iProperties, `KTM`/`KTM BL`/`KTM BK` sheets, PDF export). |
 | `scripts/sw_drawing_review.py` | `scripts/inv_drawing_review.py` | Drawing sheet audit + PyMuPDF PDF bounding-box text overlap / title-block intrusion review + PNG visual inspection. |
 | `scripts/sw_gdt_annotation.py` + `sw_gdt_options.py` + `sw_gdt_copy.py` | `scripts/inv_gdt_annotation.py` | `FeatureControlFrames`, `DatumIdentifierSymbols`, `SurfaceTextureSymbols`, composite frames, and ISO datum modifiers. |
 | `scripts/sw_tolerance_extract.py` | `scripts/inv_tolerance_extract.py` | `ModelDimensions` / `Parameters` tolerance readback (`ToleranceType`, upper/lower deviations). |
 
 ### Phase 3: Assemblies, Sheet Metal, and Delivery Packaging
 
+> **Company Automation Ports:** See `references/company_template_vba_spec.md` (Section 3) for assembly browser DisplayName sync (`Stock Number - Part Number` / `Part Number (Subject )`), transaction-safe cross-section `RegionProperties` (`Section_Ix` / `Section_Iy`), `Sheet Metal.ipt` preset integration, and optional QTCN 20-step process flowchart generation (`QTCN 05`/`QTCN 06`).
+
 | Source SolidWorks Module | Planned Inventor Module | Key Inventor API Mechanics |
 | :--- | :--- | :--- |
-| `scripts/sw_assembly.py` | `scripts/inv_assembly.py` | `AssemblyComponentDefinition.Occurrences.Add`, `Constraints.AddMateConstraint` / `AddFlushConstraint` / `AddInsertConstraint` / `AddAngleConstraint`, `AnalyzeInterference`, grounded/DOF checks. |
-| `scripts/sw_sheet_metal.py` | `scripts/inv_sheet_metal.py` | `SheetMetalComponentDefinition`, `SheetMetalStyles` (thickness, bend radius, K-factor), `FaceFeatures`, `FlangeFeatures`, `Unfold` / `FlatPattern`, flat-pattern DXF export. |
+| `scripts/sw_assembly.py` | `scripts/inv_assembly.py` | `AssemblyComponentDefinition.Occurrences.Add`, `Constraints.AddMateConstraint` / `AddFlushConstraint` / `AddInsertConstraint` / `AddAngleConstraint`, `AnalyzeInterference`, grounded/DOF checks, and browser DisplayName sync (`references/company_template_vba_spec.md`). |
+| `scripts/sw_sheet_metal.py` | `scripts/inv_sheet_metal.py` | `SheetMetalComponentDefinition` (`Sheet Metal.ipt` company template), `SheetMetalStyles` (thickness, bend radius, K-factor), `FaceFeatures`, `FlangeFeatures`, `Unfold` / `FlatPattern`, flat-pattern DXF export. |
 | `scripts/sw_weldment.py` | `scripts/inv_weldment.py` | `WeldmentComponentDefinition` preparations, fillet/groove welds, and machining features. |
 | `scripts/sw_delivery.py` | `scripts/inv_delivery.py` | `BOM.BOMViews` (`Structured` / `Parts Only`) CSV export, `PackAndGoComponent` staging with SHA-256 manifest, `replace_bom_view` gated at `Major >= 31`. |
 | `scripts/sw_file_rename.py` / `sw_rename_copy.py` / `sw_assembly_rename.py` | `scripts/inv_file_rename.py` | Safe read-only rename preview and isolated copy-with-reference-update inside `CAD-Workspace\Inventor`. |
