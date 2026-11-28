@@ -1,0 +1,132 @@
+# SolidWorks-to-Inventor Clone & Port Map
+
+This document maps the architectural backbone, governance layer, execution core, engineering intelligence, and CAD automation modules cloned or planned for porting from the read-only reference repository (`Solidworks-Automation\solidworks-automation-skill`) into `inventor-automation-skill` (Autodesk Inventor 2021-2027, `Major 25-31`).
+
+---
+
+## 1. Architectural Translation Rules
+
+| Concern | SolidWorks Reference Pattern | Autodesk Inventor Target Standard |
+| :--- | :--- | :--- |
+| **Identifier Prefix** | `SW_*`, `sw_*`, `solidworks_*` | `INV_*`, `inv_*` |
+| **Native Extensions** | `.SLDPRT`, `.SLDASM`, `.SLDDRW` | `.ipt`, `.iam`, `.idw`, `.dwg` |
+| **Internal COM Units** | Meters (`m`), Radians (`rad`), Kilograms (`kg`) | Centimeters (`cm`), Radians (`rad`), Kilograms (`kg`) |
+| **External Interface Units** | MMGS (`mm`, `deg`, `g`/`kg`) via `mm()` / `deg()` | MMGS (`mm`, `deg`, `g`/`kg`) via `mm_to_cm()` / `cm_to_mm()` / `deg_to_rad()` / `rad_to_deg()` |
+| **COM Collection Indexing** | Mixed / 0-based arrays | Strictly **1-based** (`Item(1)` .. `Item(Count)`) via `iter_com_collection()` / `get_com_item()` |
+| **Origin Reference Planes** | `Front Plane`, `Top Plane`, `Right Plane` | `WorkPlanes.Item(1..3)` (`YZ Plane`, `XZ Plane`, `XY Plane`) |
+| **Mutation Atomicity** | Feature calls + rebuild | `inventor_transaction(app, doc, name)` (`TransactionManager.StartTransaction` / `End` / `Abort`) |
+| **Modal Dialog Suppression** | `swApp.Visible` / silent flags | `silent_operation(app)` (`app.SilentOperation = True` with guaranteed `finally` restore) |
+| **COM Constants** | `swconst` / integer maps | Explicit `IntEnum` constants in `scripts/inv_enums.py` (NO `gencache`) |
+| **Version Gating** | `version=2024` / `2026` + `capabilities.yaml` | `SoftwareVersion.Major` (`25`=2021 .. `31`=2027) via `inv_capability_probe.py` |
+| **Project & Templates** | SolidWorks template settings | Active `.ipj` (`DesignProjectManager`) + Metric/company templates + `INV_DRAWING_TEMPLATE` |
+| **Workspace Isolation** | Output dirs / artifact ledger | Strictly `D:\Antigravity\CAD-CAM-CAE\CAD-Workspace\Inventor` (`INV_WORKSPACE_DIR` / `INV_CAD_WORKSPACE`) |
+| **Language Policy** | Bilingual (Chinese/English) | **100% Technical English** (zero CJK characters in code, docs, schemas, or logs) |
+
+---
+
+## 2. Phase 0 (Preserved Foundation)
+
+Already implemented and verified (8/8 passing on Inventor 2021, Major 25):
+
+| Target File | Role |
+| :--- | :--- |
+| `scripts/inv_enums.py` | Explicit Inventor COM `IntEnum` constants, STEP/PDF Translator CLSIDs, `MAJOR_TO_YEAR` |
+| `scripts/inv_connect.py` | Attach-first COM (`GetActiveObject`), MMGS-to-cm helpers, 1-based collection helpers, `silent_operation`, `inventor_transaction`, template & `.ipj` resolution, workspace boundary guard |
+| `scripts/inv_capability_probe.py` | `Major 25-31` capability flags, slot strategy recommendation, active `.ipj`, templates, translators |
+| `scripts/inv_doctor.py` | 8-check environment, runtime, COM, project, template, translator, and workspace health diagnostic |
+| `references/inventor-api-matrix.md` | Major 25-31 API compatibility contract & translator add-in configuration |
+| `references/tcvn_mechanical.md` | TCVN / ISO First-Angle mechanical drafting, fits, GD&T, and weldment standards |
+| `tests/test_inv_phase0.py` | Mocked COM unit test suite for all Phase 0 modules |
+
+---
+
+## 3. Phase 1A (Cloned & Adapted in This Phase)
+
+### 3.1 MCP Governance Layer (`mcp-server/`)
+
+| Source (`solidworks-automation-skill`) | Target (`inventor-automation-skill`) | Adaptation Notes |
+| :--- | :--- | :--- |
+| `mcp-server/policy.py` | `mcp-server/policy.py` | Side-effect classification (`READ`, `WRITE`, `DESTRUCTIVE`, `UNKNOWN` fail-closed), path target extraction, canonical SHA-256 digest; classifies all `inv_*` tools including conditional write checks (`allow_launch`, `output_path`). |
+| `mcp-server/approval.py` | `mcp-server/approval.py` | File-locked, HMAC-SHA256 signed one-time call approval ledger; uses `INV_MCP_APPROVAL_DIR` (`%LOCALAPPDATA%\InventorMCP\approvals`). |
+| `mcp-server/document_identity.py` | `mcp-server/document_identity.py` | Explicit Inventor PID + normalized absolute path binding (`ContextVar`) for `.ipt`, `.iam`, `.idw`, `.dwg` documents. |
+| `mcp-server/artifact_access.py` | `mcp-server/artifact_access.py` | Self-contained opaque artifact ID publisher and hash-verified bounded reader strictly confined to `CAD-Workspace\Inventor` (`INV_WORKSPACE_DIR` / `INV_CAD_WORKSPACE`). |
+| `mcp-server/gate.py` | `mcp-server/gate.py` | Unified `ToolGate` enforcing `INV_MCP_DISCOVERY` (`search`/`full`), `INV_MCP_APPROVAL` (`auto`/`task`/`server`/`client`/`elicit`/`off`), policy checks, document identity binding, and approval ledger consumption. |
+| `mcp-server/discovery.py` + `server.py` | `mcp-server/discovery.py` + `server.py` | Preserves default `INV_MCP_DISCOVERY=search` (`inv_search_tools`, `inv_describe_tool`, `inv_call_tool`), integrates `ToolGate` governance, and registers Phase 1A engineering tools (`inv_dfm_review`, `inv_design_rule_check`, `inv_design_audit`, `inv_drive_sizing`). |
+
+### 3.2 Execution Core (`scripts/core/`)
+
+| Source | Target | Adaptation Notes |
+| :--- | :--- | :--- |
+| `scripts/core/__init__.py` | `scripts/core/__init__.py` | Clean English exports for core execution primitives (no eager COM import). |
+| `scripts/core/state.py` | `scripts/core/state.py` | `RunContext`, `StepRecord`, `ExecutionResult`, `VerificationResult`, `RecoveryDecision`, strict transition whitelist. |
+| `scripts/core/trace.py` | `scripts/core/trace.py` | Append-only JSONL execution trace emitter with sensitive-key redaction. |
+| `scripts/core/verification.py` | `scripts/core/verification.py` | Unified `VerificationResult` adapter (`BLOCKED > FAIL > WARN > PASS`; missing evidence fails closed to `BLOCKED`). |
+| `scripts/core/capability.py` | `scripts/core/capability.py` | Inventor `SoftwareVersion.Major` capability facade wrapping `inv_capability_probe.evaluate_capabilities()` and structured `capability_gap()`. |
+| `scripts/core/recovery.py` | `scripts/core/recovery.py` | Deterministic `ErrorKind` classifier & recovery decision engine extended with Inventor COM mappings (`MK_E_UNAVAILABLE` / UAC isolation, `CO_E_NOTINITIALIZED` / `CoInitialize`, `Transaction` abort, missing `.ipj`/templates, post-2021 Major version mismatch, `RPC_E_CALL_REJECTED`). |
+| `scripts/core/execution.py` | `scripts/core/execution.py` | Orchestration glue combining State, Handler, Verification, Recovery, and Trace without bypassing failure flags. |
+
+### 3.3 CAD-Agnostic Engineering Intelligence (`scripts/` & `profiles/drc/`)
+
+| Source | Target | Adaptation Notes |
+| :--- | :--- | :--- |
+| `scripts/design_spec.py` | `scripts/design_spec.py` | Versionable parametric part spec validator (`mm` normalization) and geometry verification comparator. |
+| `scripts/design_rule_profiles.py` | `scripts/design_rule_profiles.py` | Declarative DRC profile schema validation, monotonic merging, and `profiles/drc/*.json` rule pack loader. |
+| `scripts/fastener_audit.py` | `scripts/fastener_audit.py` | Pure-function counterbore/countersink validity, ISO/DIN/GB fastener head accommodation, orientation, and cross-part clearance audit. |
+| `scripts/design_audit.py` | `scripts/design_audit.py` | Finding fingerprinting, baseline diff (`new`/`fixed`/`persisting`), dated waivers, weighted risk scoring, and non-regression gate. |
+| `scripts/drive_sizing.py` | `scripts/drive_sizing.py` | Lead-screw and belt linear-axis motor torque, RMS, speed, inertia ratio, and vertical-axis brake screening. |
+| `scripts/design_rule_check.py` | `scripts/design_rule_check.py` | Full DRC engine on `NeutralCadDocument` integrating fastener audit, drive sizing, rule packs, and audit trail; wired to `inv_design_rule_check`. |
+| `scripts/dfm_profiles.py` | `scripts/dfm_profiles.py` | Declarative DFM supplier/equipment profile validation and strict capability-intersection merging. |
+| `scripts/dfm_review.py` | `scripts/dfm_review.py` | Multi-process DFM checker (`machining`, `sheet_metal`, `laser_cutting`, `3d_printing`, `injection_molding`) supporting `inventor_brep` (`.ipt`) and `headless_occt` B-Rep evidence; Chinese alias removed; wired to `inv_dfm_review`. |
+| `scripts/validate_skill.py` | `scripts/validate_skill.py` | Static repository integrity checker: required files, `SKILL.md` frontmatter, Python AST syntax, JSON validity, and strict zero-CJK enforcement. |
+| `profiles/drc/*.json` | `profiles/drc/*.json` | Four declarative English industry DRC rule packs (`machined_bracket`, `sheet_metal_panel`, `drilling_panel`, `injection_shell`). |
+
+### 3.4 Workflow Discipline (`SKILL.md`)
+
+| Source | Target | Adaptation Notes |
+| :--- | :--- | :--- |
+| `SKILL.md` | `SKILL.md` | Full structural workflow port preserving preflight -> structured build -> mandatory rebuild & health verification -> visual PNG inspection loop -> TCVN/ISO 2D drafting & delivery discipline, adapted to Inventor 2021-2027 mechanics (`cm` internal units, 1-based indexing, `YZ/XZ/XY` WorkPlanes, `TransactionManager`, `SilentOperation`, `.ipj` & custom templates, `Major 25` guardrails). |
+
+---
+
+## 4. Planned CAD-Specific Ports (Phases 1B, 2, and 3)
+
+### Phase 1B: 3D Part Modeling, Export, and Visual Review
+
+| Source SolidWorks Module | Planned Inventor Module | Key Inventor API Mechanics |
+| :--- | :--- | :--- |
+| `scripts/sw_session.py` | `scripts/inv_session.py` | Context-managed visible session (`keep_open=True`, `Camera.Fit()`, `SilentOperation`, `TransactionManager`, active `.ipj` guard). |
+| `scripts/sw_part.py` | `scripts/inv_part.py` | `PartComponentDefinition`, `WorkPlanes.Item(1..3)` (`YZ/XZ/XY`), `PlanarSketches.Add`, `Profiles.AddForSolid`, `ExtrudeFeatures`, `RevolveFeatures`, `FilletFeatures`, `ChamferFeatures`, `ShellFeatures`. |
+| `scripts/sw_sketch_quality.py` | `scripts/inv_sketch_quality.py` | `PlanarSketch.ConstraintStatus` (`kFullyConstrainedConstraintStatus`), geometric constraints, and dimension readback. |
+| `scripts/sw_hole_features.py` | `scripts/inv_hole_features.py` | `HoleFeatures.AddDrilledByThroughAllExtent` / `AddCBoreByDistanceExtent` / `AddCSinkByDistanceExtent`; slots default to `PlanarSketch + ExtrudeCut` unless `Major >= 31` (`slot_feature`). |
+| `scripts/sw_pattern.py` | `scripts/inv_pattern.py` | `RectangularPatternFeatures`, `CircularPatternFeatures`, `MirrorFeatures` using `ObjectCollection`. |
+| `scripts/sw_edge_select.py` + `sw_entity_reference.py` | `scripts/inv_edge_select.py` + `inv_entity_reference.py` | B-Rep `SurfaceBodies` / `Faces` / `Edges` geometric filtering (axis, convexity, bounding box) and `EdgeCollection` building. |
+| `scripts/sw_measure.py` | `scripts/inv_measure.py` | `SurfaceBody.RangeBox` (`cm -> mm`), `MassProperties` (`Mass`, `Volume`, `Area`, `CenterOfMass`), cylindrical hole inspection. |
+| `scripts/sw_export.py` | `scripts/inv_export.py` | Translator Add-ins (`STEP_TRANSLATOR_CLSID`, `PDF_TRANSLATOR_CLSID`), STL/OBJ/DWG export strictly into `CAD-Workspace\Inventor`. |
+| `scripts/sw_review.py` | `scripts/inv_review.py` | `doc.Update2(True)` health check, `ActiveView.Camera` standard orientations (`Iso/Front/Top/Right`), `SaveAsBitmap` PNG pack, and `*_review_report.json` with `inventor_brep` evidence. |
+| `scripts/sw_appearance.py` | `scripts/inv_appearance.py` | `Document.ActiveAppearance` / `AssetLibrary` material and appearance assignment with RGB readback. |
+| `scripts/build_from_spec.py` | `scripts/inv_build_from_spec.py` | Idempotent `design_spec.py` -> Inventor `.ipt` builder with automatic `compare_verification()`. |
+
+### Phase 2: 2D Engineering Drawings, GD&T, and Tolerance Extraction
+
+| Source SolidWorks Module | Planned Inventor Module | Key Inventor API Mechanics |
+| :--- | :--- | :--- |
+| `scripts/drawing_spec.py` | `scripts/inv_drawing_spec.py` | TCVN/ISO drawing specification contract (sheet size, scale, First-Angle projection, view layout, dimensions, GD&T). |
+| `scripts/sw_drawing.py` + `sw_drawing_native.py` | `scripts/inv_drawing.py` | `DrawingDocument` from `ISO.idw`/`ISO.dwg` or `INV_DRAWING_TEMPLATE`, `DrawingViews.AddBaseView` / `AddProjectedView` / `AddSectionView`, `GeneralDimensions`, `Centerlines`, `HoleTables`. |
+| `scripts/sw_drawing_package.py` | `scripts/inv_drawing_package.py` | End-to-end 3D-to-2D package generator enforcing `references/tcvn_mechanical.md` (First-Angle, MMGS, title block iProperties, PDF export). |
+| `scripts/sw_drawing_review.py` | `scripts/inv_drawing_review.py` | Drawing sheet audit + PyMuPDF PDF bounding-box text overlap / title-block intrusion review + PNG visual inspection. |
+| `scripts/sw_gdt_annotation.py` + `sw_gdt_options.py` + `sw_gdt_copy.py` | `scripts/inv_gdt_annotation.py` | `FeatureControlFrames`, `DatumIdentifierSymbols`, `SurfaceTextureSymbols`, composite frames, and ISO datum modifiers. |
+| `scripts/sw_tolerance_extract.py` | `scripts/inv_tolerance_extract.py` | `ModelDimensions` / `Parameters` tolerance readback (`ToleranceType`, upper/lower deviations). |
+
+### Phase 3: Assemblies, Sheet Metal, Properties, and Delivery Packaging
+
+| Source SolidWorks Module | Planned Inventor Module | Key Inventor API Mechanics |
+| :--- | :--- | :--- |
+| `scripts/sw_assembly.py` | `scripts/inv_assembly.py` | `AssemblyComponentDefinition.Occurrences.Add`, `Constraints.AddMateConstraint` / `AddFlushConstraint` / `AddInsertConstraint` / `AddAngleConstraint`, `AnalyzeInterference`, grounded/DOF checks. |
+| `scripts/sw_sheet_metal.py` | `scripts/inv_sheet_metal.py` | `SheetMetalComponentDefinition`, `SheetMetalStyles` (thickness, bend radius, K-factor), `FaceFeatures`, `FlangeFeatures`, `Unfold` / `FlatPattern`, flat-pattern DXF export. |
+| `scripts/sw_weldment.py` | `scripts/inv_weldment.py` | `WeldmentComponentDefinition` preparations, fillet/groove welds, and machining features. |
+| `scripts/sw_document_data.py` | `scripts/inv_document_data.py` | `PropertySets` (iProperties), `UserParameters`, version-gated `ModelStates` (`Major >= 26`) vs `RepresentationsManager` (`Major 25`). |
+| `scripts/sw_delivery.py` | `scripts/inv_delivery.py` | `BOM.BOMViews` (`Structured` / `Parts Only`) CSV export, `PackAndGoComponent` staging with SHA-256 manifest, `replace_bom_view` gated at `Major >= 31`. |
+| `scripts/sw_file_rename.py` / `sw_rename_copy.py` / `sw_assembly_rename.py` | `scripts/inv_file_rename.py` | Safe read-only rename preview and isolated copy-with-reference-update inside `CAD-Workspace\Inventor`. |
+| `scripts/sw_gear.py` / `sw_spring.py` / `sw_sprocket.py` | `scripts/inv_standard_parts.py` | Parametric spur gear, helical spring, and roller sprocket builders (non-certified demo/reference solids unless verified). |
+| `scripts/sw_import_mesh_reference.py` | `scripts/inv_import_mesh_reference.py` | Mesh reference import (`.obj`/`.stl`) with axis/unit validation and visual review. |
+| `scripts/sw_motion.py` | `scripts/inv_motion.py` | Constraint drive / Inventor Studio / Dynamic Simulation verification (`pilot`, gated by add-in availability). |

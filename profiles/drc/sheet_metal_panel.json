@@ -1,0 +1,13 @@
+{
+  "schema": "cadstudio.drc-profile",
+  "id": "sheet-metal-panel",
+  "description": "Sheet metal panel: thickness >= 0.8 mm, hole edge distance >= 1.0x diameter (min 2 mm), ligament >= 2 mm to prevent tearing near bends.",
+  "thresholds": {
+    "minWallThicknessMm": 0.8,
+    "holeEdgeDistanceRatio": 1.0,
+    "holeEdgeDistanceMinMm": 2.0,
+    "ligamentMinMm": 2.0
+  },
+  "disabledRules": [],
+  "customRules": []
+}

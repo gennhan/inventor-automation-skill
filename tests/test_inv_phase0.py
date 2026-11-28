@@ -610,9 +610,9 @@ def test_mcp_server_discovery_modes_and_dispatch(
         "inv_call_tool",
     ]
 
-    # Verify full mode exposes all 6 Phase 0 tools
+    # Verify full mode exposes all 6 Phase 0 tools (plus any later-phase registered tools)
     _, exposed_full = mcp_server.build_server(discovery_mode="full")
-    assert exposed_full == [
+    phase0_tools = [
         "inv_connect_status",
         "inv_doctor",
         "inv_capability_probe",
@@ -620,6 +620,7 @@ def test_mcp_server_discovery_modes_and_dispatch(
         "inv_get_active_document_info",
         "inv_capture_view_png",
     ]
+    assert exposed_full[: len(phase0_tools)] == phase0_tools
 
     # Verify search & describe on registry
     search_res = mcp_server.registry.search(query="capability slot")

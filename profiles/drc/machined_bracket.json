@@ -1,0 +1,25 @@
+{
+  "schema": "cadstudio.drc-profile",
+  "id": "machined-bracket",
+  "description": "CNC machined bracket: wall thickness >= 1.5 mm, edge distance >= 0.75x diameter (min 2 mm), ligament >= 3 mm, thread engagement >= 1.5x nominal.",
+  "thresholds": {
+    "minWallThicknessMm": 1.5,
+    "holeEdgeDistanceRatio": 0.75,
+    "holeEdgeDistanceMinMm": 2.0,
+    "ligamentMinMm": 3.0,
+    "threadEngagementRatio": 1.5
+  },
+  "disabledRules": [],
+  "customRules": [
+    {
+      "id": "MB-SMALL-HOLE",
+      "category": "holes",
+      "appliesTo": "hole",
+      "field": "diameter",
+      "operator": "lt",
+      "value": 3.0,
+      "severity": "warning",
+      "message": "Hole diameter is below 3 mm; verify drill stiffness and chip evacuation."
+    }
+  ]
+}

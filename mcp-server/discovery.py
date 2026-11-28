@@ -20,20 +20,24 @@ class ToolEntry:
     handler: Callable[..., dict[str, Any]]
     keywords: tuple[str, ...] = field(default_factory=tuple)
     min_major: int = 25
+    effect: str | None = None
 
     def to_summary_dict(self) -> dict[str, Any]:
         """Return a compact discovery record for search results."""
-        return {
+        record: dict[str, Any] = {
             "name": self.name,
             "category": self.category,
             "summary": self.summary,
             "min_major": self.min_major,
             "keywords": list(self.keywords),
         }
+        if self.effect is not None:
+            record["effect"] = self.effect
+        return record
 
     def to_detail_dict(self) -> dict[str, Any]:
         """Return the complete schema and documentation record for describe calls."""
-        return {
+        record: dict[str, Any] = {
             "name": self.name,
             "category": self.category,
             "summary": self.summary,
@@ -42,6 +46,9 @@ class ToolEntry:
             "keywords": list(self.keywords),
             "input_schema": self.input_schema,
         }
+        if self.effect is not None:
+            record["effect"] = self.effect
+        return record
 
 
 class ToolRegistry:

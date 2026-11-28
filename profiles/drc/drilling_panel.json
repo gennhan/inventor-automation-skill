@@ -1,0 +1,25 @@
+{
+  "schema": "cadstudio.drc-profile",
+  "id": "drilling-panel",
+  "description": "Custom drilling fixture panel: edge distance >= 1.0x diameter (min 3 mm), hole spacing >= 2.0x max radius, ligament >= 3 mm, thread engagement >= 1.5x nominal.",
+  "thresholds": {
+    "holeEdgeDistanceRatio": 1.0,
+    "holeEdgeDistanceMinMm": 3.0,
+    "holeSpacingRatio": 2.0,
+    "ligamentMinMm": 3.0,
+    "threadEngagementRatio": 1.5
+  },
+  "disabledRules": [],
+  "customRules": [
+    {
+      "id": "DP-SMALL-HOLE",
+      "category": "holes",
+      "appliesTo": "hole",
+      "field": "diameter",
+      "operator": "lt",
+      "value": 3.0,
+      "severity": "warning",
+      "message": "Hole diameter is below 3 mm; verify drill rigidity on drilling panel."
+    }
+  ]
+}

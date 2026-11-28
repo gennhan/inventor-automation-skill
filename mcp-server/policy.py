@@ -1,0 +1,248 @@
+"""Side-effect classification policy for Autodesk Inventor MCP (`inv_*`) tools.
+
+Discovery mode (`inv_search_tools` / `inv_describe_tool` / `inv_call_tool`) and
+direct full mode share this single policy source of truth. Unregistered tools
+always classify as ``Effect.UNKNOWN`` and are denied by default (fail-closed)
+so newly added tools must declare their side effects explicitly.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from enum import Enum
+from typing import Any, Iterable
+
+
+class Effect(str, Enum):
+    """Real side-effect level of an MCP tool call on Inventor, files, or processes."""
+
+    READ = "read"
+    WRITE = "write"
+    DESTRUCTIVE = "destructive"
+    UNKNOWN = "unknown"
+
+
+# Read-only diagnostics, inspection, and pure engineering analysis tools.
+_READ: frozenset[str] = frozenset(
+    {
+        "inv_connect_status",
+        "inv_doctor",
+        "inv_capability_probe",
+        "inv_list_documents",
+        "inv_get_active_document_info",
+        "inv_dfm_review",
+        "inv_design_rule_check",
+        "inv_design_audit",
+        "inv_drive_sizing",
+        "inv_read_artifact",
+        # Planned read-only Phase 1B / Phase 2 / Phase 3 tools
+        "inv_measure_geometry",
+        "inv_mass_properties",
+        "inv_bounding_box",
+        "inv_inspect_sketches",
+        "inv_inspect_holes",
+        "inv_interference_check",
+        "inv_extract_tolerances",
+        "inv_validate_design_spec",
+    }
+)
+
+# Mutating operations (creating/editing models, writing files, capturing images).
+_WRITE: frozenset[str] = frozenset(
+    {
+        "inv_capture_view_png",
+        # Planned Phase 1B / Phase 2 / Phase 3 write tools
+        "inv_new_document",
+        "inv_open_document",
+        "inv_save_document",
+        "inv_sketch_and_extrude",
+        "inv_revolve",
+        "inv_fillet",
+        "inv_chamfer",
+        "inv_shell",
+        "inv_create_hole_feature",
+        "inv_pattern",
+        "inv_mirror_feature",
+        "inv_set_appearance",
+        "inv_export_active",
+        "inv_review_active",
+        "inv_build_from_spec",
+        "inv_generate_drawing",
+        "inv_review_drawing",
+        "inv_add_gdt_annotation",
+        "inv_add_component",
+        "inv_add_constraint",
+        "inv_set_iproperties",
+        "inv_export_bom",
+    }
+)
+
+# Bulk or potentially data-losing operations.
+_DESTRUCTIVE: frozenset[str] = frozenset(
+    {
+        "inv_close_documents",
+        "inv_pack_and_go",
+        "inv_batch_export_files",
+    }
+)
+
+_NOTES: dict[str, str] = {
+    "inv_connect_status": "Attaches to running Inventor by default; launches Inventor when allow_launch=true.",
+    "inv_doctor": "Runs diagnostics without launching Inventor by default; launches Inventor when allow_launch=true.",
+    "inv_capability_probe": "Probes running Inventor by default; launches Inventor when allow_launch=true.",
+    "inv_capture_view_png": "Captures the active Inventor viewport and writes a PNG inside CAD-Workspace\\Inventor.",
+    "inv_dfm_review": "Read-only when output_path is omitted; writes a versioned DFM report JSON when output_path is set.",
+    "inv_design_rule_check": "Read-only when output_path is omitted; writes a versioned DRC report JSON when output_path is set.",
+    "inv_design_audit": "Pure-function design audit (fingerprints, diff, waivers, risk score, non-regression gate).",
+    "inv_drive_sizing": "Pure-function preliminary lead-screw/belt motor torque and inertia sizing check.",
+    "inv_close_documents": "May close open Inventor documents; unsaved changes can be lost.",
+    "inv_pack_and_go": "Copies assembly and referenced files into a destination folder and may overwrite targets.",
+    "inv_batch_export_files": "Writes multiple exported CAD/PDF files to disk and may overwrite existing outputs.",
+}
+
+_EFFECTS: dict[str, Effect] = {
+    **{name: Effect.READ for name in _READ},
+    **{name: Effect.WRITE for name in _WRITE},
+    **{name: Effect.DESTRUCTIVE for name in _DESTRUCTIVE},
+}
+
+# Tools that operate on the currently active Inventor document and therefore
+# require explicit document identity binding in strict server-approval mode.
+_ACTIVE_DOCUMENT_WRITES: frozenset[str] = frozenset(
+    {
+        "inv_capture_view_png",
+        "inv_save_document",
+        "inv_close_documents",
+        "inv_sketch_and_extrude",
+        "inv_revolve",
+        "inv_fillet",
+        "inv_chamfer",
+        "inv_shell",
+        "inv_create_hole_feature",
+        "inv_pattern",
+        "inv_mirror_feature",
+        "inv_set_appearance",
+        "inv_export_active",
+        "inv_review_active",
+        "inv_add_gdt_annotation",
+        "inv_add_component",
+        "inv_add_constraint",
+        "inv_set_iproperties",
+        "inv_export_bom",
+        "inv_pack_and_go",
+    }
+)
+
+# Active-document operations that affect multiple documents or cannot be bound
+# to a single saved native document path.
+_UNSUPPORTED_DOCUMENT_WRITES: frozenset[str] = frozenset(
+    {
+        "inv_close_documents",
+        "inv_pack_and_go",
+    }
+)
+
+# Argument keys matching these fragments are extracted as file/directory targets.
+_PATH_HINT = re.compile(r"path|file|dir|output|target|destination", re.IGNORECASE)
+
+
+def needs_active_document_identity(tool_name: str) -> bool:
+    """Return True if the tool reads or mutates the active Inventor document."""
+    return tool_name in _ACTIVE_DOCUMENT_WRITES
+
+
+def supports_document_identity(tool_name: str) -> bool:
+    """Return True if the tool supports single-document PID + path identity binding."""
+    return needs_active_document_identity(tool_name) and tool_name not in _UNSUPPORTED_DOCUMENT_WRITES
+
+
+def _extract_param(arguments: Any, key: str) -> Any:
+    """Read a parameter from top-level arguments or a nested 'params' mapping."""
+    if not isinstance(arguments, dict):
+        return None
+    if key in arguments:
+        return arguments[key]
+    nested = arguments.get("params")
+    if isinstance(nested, dict) and key in nested:
+        return nested[key]
+    return None
+
+
+def classify(tool_name: str, arguments: Any = None) -> tuple[Effect, str]:
+    """Return ``(Effect, explanation)`` for a tool call, considering mutating flags."""
+    if tool_name in {"inv_connect_status", "inv_doctor", "inv_capability_probe"}:
+        if _extract_param(arguments, "allow_launch") not in (None, False, 0):
+            return Effect.WRITE, "Requested launching Autodesk Inventor via COM Dispatch."
+
+    if tool_name in {"inv_dfm_review", "inv_design_rule_check"}:
+        output_path = _extract_param(arguments, "output_path")
+        if isinstance(output_path, str) and output_path.strip():
+            return Effect.WRITE, f"Writes structured report JSON to '{output_path.strip()}'."
+        return Effect.READ, "In-memory engineering evaluation without writing files to disk."
+
+    effect = _EFFECTS.get(tool_name, Effect.UNKNOWN)
+    if effect is Effect.UNKNOWN:
+        return (
+            effect,
+            "Unregistered side-effect tool: denied by default (fail-closed); "
+            "add an explicit classification in mcp-server/policy.py first.",
+        )
+    return effect, _NOTES.get(tool_name, "")
+
+
+def registered_names() -> frozenset[str]:
+    """Return all tool names classified in the policy table."""
+    return frozenset(_EFFECTS)
+
+
+def requires_approval(effect: Effect) -> bool:
+    """Only WRITE and DESTRUCTIVE operations require explicit approval."""
+    return effect in (Effect.WRITE, Effect.DESTRUCTIVE)
+
+
+def targets(arguments: Any) -> list[str]:
+    """Extract file/directory path targets from nested tool arguments."""
+    found: list[str] = []
+    for key, value in _walk(arguments):
+        if not _PATH_HINT.search(key):
+            continue
+        for item in _strings(value):
+            if item not in found:
+                found.append(item)
+    return found
+
+
+def canonical_digest(tool_name: str, arguments: Any) -> str:
+    """Compute a deterministic SHA-256 digest binding tool name and exact arguments."""
+    payload = json.dumps(
+        {"tool": tool_name, "arguments": arguments},
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        default=str,
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def summarize(tool_name: str, arguments: Any, limit: int = 1200) -> str:
+    """Return a bounded JSON summary of arguments for approval display."""
+    text = json.dumps(arguments, ensure_ascii=False, sort_keys=True, default=str)
+    return text if len(text) <= limit else text[:limit] + "..."
+
+
+def _walk(value: Any, key: str = "") -> Iterable[tuple[str, Any]]:
+    if isinstance(value, dict):
+        for name, item in value.items():
+            yield from _walk(item, str(name))
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _walk(item, key)
+    else:
+        yield key, value
+
+
+def _strings(value: Any) -> Iterable[str]:
+    if isinstance(value, str) and value.strip():
+        yield value.strip()
