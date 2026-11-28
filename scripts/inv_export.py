@@ -246,36 +246,69 @@ def _require_document(app: Any, doc: Any = None) -> Any:
 
 
 def _set_nvm_option(options: Any, key: str, value: Any) -> None:
-    """Safely set a key/value entry on an Inventor COM NameValueMap or Python mock."""
-    # Explicit helper on mock objects
-    setter = getattr(options, "set_value", None)
-    if callable(setter):
-        setter(key, value)
-        return
+    """Safely set or overwrite a key on an Inventor NameValueMap (COM and mock-safe)."""
+    key_str = str(key)
+    # 1. Inspect existing keys (Inventor NameValueMap is 1-based and throws on Add() for existing keys)
+    existing_keys: set[str] = set()
+    try:
+        count = int(getattr(options, "Count", 0) or 0)
+        name_fn = getattr(options, "Name", None)
+        if callable(name_fn) and count > 0:
+            for idx in range(1, count + 1):
+                existing_keys.add(str(name_fn(idx)))
+    except Exception:
+        existing_keys = set()
 
-    # Dict-backed mock .Value attribute
-    raw_value_attr = getattr(options, "Value", None)
-    if isinstance(raw_value_attr, dict):
-        raw_value_attr[key] = value
-        return
+    # 2. If key already exists on a real COM NameValueMap, update via DISPATCH_PROPERTYPUT on Value
+    if key_str in existing_keys:
+        oleobj = getattr(options, "_oleobj_", None)
+        if oleobj is not None:
+            try:
+                import pythoncom  # type: ignore[import-not-found]
+                dispid = oleobj.GetIDsOfNames("Value")
+                oleobj.Invoke(dispid, 0, pythoncom.DISPATCH_PROPERTYPUT, 0, key_str, value)
+                return
+            except Exception:
+                pass
+        remove_fn = getattr(options, "Remove", None)
+        add_fn = getattr(options, "Add", None)
+        if callable(remove_fn) and callable(add_fn):
+            try:
+                remove_fn(key_str)
+                add_fn(key_str, value)
+                return
+            except Exception:
+                pass
 
-    # pywin32 COM indexed property put: options.Value[key] = value
-    if raw_value_attr is not None:
+    # 3. Try direct set_Value / item assignment / Add (covers mocks and newly added COM keys)
+    set_val_fn = getattr(options, "set_Value", None)
+    if callable(set_val_fn):
         try:
-            raw_value_attr[key] = value
+            set_val_fn(key_str, value)
             return
         except Exception:
             pass
 
-    # Fallback to NameValueMap.Add(Name, Value)
     add_fn = getattr(options, "Add", None)
     if callable(add_fn):
-        add_fn(key, value)
+        try:
+            add_fn(key_str, value)
+            return
+        except Exception:
+            # Final fallback if key existed but Count/Name probe did not catch it
+            oleobj = getattr(options, "_oleobj_", None)
+            if oleobj is not None:
+                import pythoncom  # type: ignore[import-not-found]
+                dispid = oleobj.GetIDsOfNames("Value")
+                oleobj.Invoke(dispid, 0, pythoncom.DISPATCH_PROPERTYPUT, 0, key_str, value)
+                return
+            raise
+
+    if isinstance(options, dict) or hasattr(options, "__setitem__"):
+        options[key_str] = value
         return
 
-    raise RuntimeError(
-        f"Unable to set NameValueMap option '{key}': object does not support Value[] or Add()."
-    )
+    raise TypeError(f"Unsupported NameValueMap object: {type(options).__name__}")
 
 
 def _snapshot_nvm_options(options: Any) -> dict[str, Any]:
