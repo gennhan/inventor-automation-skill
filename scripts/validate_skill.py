@@ -67,6 +67,11 @@ REQUIRED_FILES = [
     # Phase 2A automated TCVN 2D drawing core
     "scripts/inv_drawing_spec.py",
     "scripts/inv_drawing.py",
+    # Phase 2B GD&T, tolerance extraction, TCVN drawing package (MODIFY_BK), and 2D drawing QA/review
+    "scripts/inv_gdt_annotation.py",
+    "scripts/inv_tolerance_extract.py",
+    "scripts/inv_drawing_package.py",
+    "scripts/inv_drawing_review.py",
     # Phase 1A MCP server & governance layer
     "mcp-server/discovery.py",
     "mcp-server/policy.py",
@@ -91,6 +96,7 @@ REQUIRED_FILES = [
     "tests/test_inv_phase1b2a.py",
     "tests/test_inv_phase1b2b.py",
     "tests/test_inv_phase2a_drawing.py",
+    "tests/test_inv_phase2b_gdt_package_review.py",
 ]
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")

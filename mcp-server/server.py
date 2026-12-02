@@ -158,6 +158,26 @@ from inv_drawing import (  # noqa: E402
     save_drawing,
     sync_sheet_names,
 )
+from inv_gdt_annotation import (  # noqa: E402
+    add_datum_identifier,
+    add_feature_control_frame,
+    add_leader_note,
+    add_surface_texture_symbol,
+    apply_gdt_annotations,
+)
+from inv_tolerance_extract import (  # noqa: E402
+    build_tolerance_summary,
+    write_tolerance_csv,
+)
+from inv_drawing_package import (  # noqa: E402
+    add_auto_balloons,
+    add_parts_list,
+    build_drawing_package,
+    format_parts_list_tcvn,
+)
+from inv_drawing_review import (  # noqa: E402
+    review_drawing,
+)
 
 
 def _resolve_workspace_output(candidate: str | Path) -> Path:
@@ -2570,6 +2590,392 @@ def inv_generate_drawing_from_spec(
 
 
 # ---------------------------------------------------------------------------
+# Phase 2B Handlers: GD&T, Tolerance Extraction, Drawing Package & Drawing Review
+# ---------------------------------------------------------------------------
+
+
+def inv_add_datum_identifier(
+    datum_label: str = "A",
+    target_point_mm: list[float] | None = None,
+    leader_points_mm: list[list[float]] | None = None,
+    sheet_name: str | None = None,
+    view_name: str | None = None,
+    arrowhead_type: str = "datum_filled",
+    attach_to_curve: bool = False,
+    curve_index: int | None = None,
+    style_name: str | None = None,
+) -> dict[str, Any]:
+    """Add an ISO/TCVN Datum Identifier Symbol onto the active DrawingDocument (mm -> cm)."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        return add_datum_identifier(
+            app,
+            None,
+            sheet_name=sheet_name,
+            view_name=view_name,
+            target_point_mm=target_point_mm,
+            leader_points_mm=leader_points_mm,
+            datum_label=datum_label,
+            arrowhead_type=arrowhead_type,
+            attach_to_curve=attach_to_curve,
+            curve_index=curve_index,
+            style_name=style_name,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_add_feature_control_frame(
+    geometric_characteristic: str | None = None,
+    tolerance_mm: float | None = None,
+    datum_refs: list[Any] | None = None,
+    material_condition: str | None = None,
+    diameter_zone: bool = False,
+    spherical_diameter: bool = False,
+    lower_tolerance_mm: float | None = None,
+    projected_zone_mm: float | None = None,
+    free_state: bool = False,
+    leader_points_mm: list[list[float]] | None = None,
+    target_point_mm: list[float] | None = None,
+    sheet_name: str | None = None,
+    view_name: str | None = None,
+    all_around: bool = False,
+    datum_identifier: str = "",
+    notes: str = "",
+    rows: list[dict[str, Any]] | None = None,
+    style_name: str | None = None,
+    attach_to_curve: bool = False,
+    curve_index: int | None = None,
+    comma_decimal: bool = True,
+    use_aigdt_tags: bool = False,
+    stv_grade: int | None = None,
+    stv_nominal_mm: float | None = None,
+) -> dict[str, Any]:
+    """Add a single or multi-row/composite GD&T FeatureControlFrame aligned with STV B01/B02 (mm -> cm)."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        return add_feature_control_frame(
+            app,
+            None,
+            geometric_characteristic=geometric_characteristic,
+            tolerance_mm=tolerance_mm,
+            datum_refs=datum_refs or (),
+            material_condition=material_condition,
+            diameter_zone=diameter_zone,
+            spherical_diameter=spherical_diameter,
+            lower_tolerance_mm=lower_tolerance_mm,
+            projected_zone_mm=projected_zone_mm,
+            free_state=free_state,
+            leader_points_mm=leader_points_mm,
+            target_point_mm=target_point_mm,
+            sheet_name=sheet_name,
+            view_name=view_name,
+            all_around=all_around,
+            datum_identifier=datum_identifier,
+            notes=notes,
+            rows=rows,
+            style_name=style_name,
+            attach_to_curve=attach_to_curve,
+            curve_index=curve_index,
+            comma_decimal=comma_decimal,
+            use_aigdt_tags=use_aigdt_tags,
+            stv_grade=stv_grade,
+            stv_nominal_mm=stv_nominal_mm,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_add_surface_texture_symbol(
+    ra_um: float | None = None,
+    rz_um: float | None = None,
+    ra_min_um: float | None = None,
+    machining_requirement: str = "material_removal_required",
+    leader_points_mm: list[list[float]] | None = None,
+    target_point_mm: list[float] | None = None,
+    sheet_name: str | None = None,
+    view_name: str | None = None,
+    all_around: bool = False,
+    majority: bool = False,
+    force_tail: bool = False,
+    production_method: str = "",
+    sampling_length: str = "",
+    lay_direction: str | None = None,
+    machining_allowance: str = "",
+    additional_roughness: str = "",
+    style_name: str | None = None,
+    attach_to_curve: bool = False,
+    curve_index: int | None = None,
+    comma_decimal: bool = True,
+    iso_1302_2002_prefix: bool = False,
+) -> dict[str, Any]:
+    """Add a SurfaceTextureSymbol per STV B03 onto the active DrawingDocument (mm -> cm)."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        return add_surface_texture_symbol(
+            app,
+            None,
+            ra_um=ra_um,
+            rz_um=rz_um,
+            ra_min_um=ra_min_um,
+            machining_requirement=machining_requirement,
+            leader_points_mm=leader_points_mm,
+            target_point_mm=target_point_mm,
+            sheet_name=sheet_name,
+            view_name=view_name,
+            all_around=all_around,
+            majority=majority,
+            force_tail=force_tail,
+            production_method=production_method,
+            sampling_length=sampling_length,
+            lay_direction=lay_direction,
+            machining_allowance=machining_allowance,
+            additional_roughness=additional_roughness,
+            style_name=style_name,
+            attach_to_curve=attach_to_curve,
+            curve_index=curve_index,
+            comma_decimal=comma_decimal,
+            iso_1302_2002_prefix=iso_1302_2002_prefix,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_add_leader_note(
+    text: str,
+    leader_points_mm: list[list[float]] | None = None,
+    target_point_mm: list[float] | None = None,
+    sheet_name: str | None = None,
+    view_name: str | None = None,
+    text_style: str | None = None,
+    dimension_style: str | None = None,
+    arrowhead_type: str | None = None,
+    attach_to_curve: bool = False,
+    curve_index: int | None = None,
+) -> dict[str, Any]:
+    """Add a LeaderNote via Sheet.DrawingNotes.LeaderNotes.Add onto the active DrawingDocument (mm -> cm)."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        return add_leader_note(
+            app,
+            None,
+            text=text,
+            leader_points_mm=leader_points_mm,
+            target_point_mm=target_point_mm,
+            sheet_name=sheet_name,
+            view_name=view_name,
+            text_style=text_style,
+            dimension_style=dimension_style,
+            arrowhead_type=arrowhead_type,
+            attach_to_curve=attach_to_curve,
+            curve_index=curve_index,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_apply_gdt_annotations(
+    annotations_spec: dict[str, Any] | list[dict[str, Any]],
+    sheet_name: str | None = None,
+    strict_datum_check: bool = False,
+) -> dict[str, Any]:
+    """Batch-apply datums, FCFs, surface texture symbols, and leader notes onto the active DrawingDocument."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        return apply_gdt_annotations(
+            app,
+            None,
+            annotations_spec,
+            sheet_name=sheet_name,
+            strict_datum_check=strict_datum_check,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_extract_tolerances(
+    sheet_name: str | None = None,
+    resolve_stv: bool = True,
+    csv_output_path: str | None = None,
+    overwrite: bool = False,
+) -> dict[str, Any]:
+    """Extract dimensional tolerances, ISO fits, threads, FCFs, and roughness backed by STV scripts."""
+    ws_root = default_workspace_root()
+    try:
+        app = connect_inventor(allow_launch=False)
+        summary = build_tolerance_summary(
+            app,
+            None,
+            sheet_name=sheet_name,
+            resolve_stv=resolve_stv,
+        )
+        if summary.get("ok") and csv_output_path and str(csv_output_path).strip():
+            csv_file = write_tolerance_csv(
+                summary.get("dimensions") or [],
+                csv_output_path.strip(),
+                overwrite=overwrite,
+                workspace_root=ws_root,
+            )
+            summary["csv_path"] = str(csv_file)
+        return summary
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_format_parts_list_tcvn(
+    sheet_name: str | None = None,
+    parts_list_index: int = 1,
+    style_config: dict[str, Any] | None = None,
+    apply_modify_bk_grouping: bool = True,
+    reposition: bool = True,
+) -> dict[str, Any]:
+    """Headless MODIFY_BK port formatting TCVN Parts List columns, alignments, 3-group headers, and BOM commit."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        return format_parts_list_tcvn(
+            app,
+            None,
+            sheet_name=sheet_name,
+            parts_list_index=parts_list_index,
+            style_config=style_config,
+            apply_modify_bk_grouping=apply_modify_bk_grouping,
+            reposition=reposition,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_add_parts_list(
+    view_name: str | None = None,
+    sheet_name: str | None = None,
+    position_mm: list[float] | None = None,
+    level: str = "structured",
+    numbering_scheme: str = "numeric",
+    number_of_sections: int = 1,
+    wrap_left: bool = True,
+    format_tcvn: bool = True,
+    style_config: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Add a PartsList to the active DrawingDocument (mm -> cm) and optionally run format_parts_list_tcvn."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        return add_parts_list(
+            app,
+            None,
+            view_name,
+            sheet_name=sheet_name,
+            position_mm=position_mm,
+            level=level,
+            numbering_scheme=numbering_scheme,
+            number_of_sections=number_of_sections,
+            wrap_left=wrap_left,
+            format_tcvn=format_tcvn,
+            style_config=style_config,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_add_balloons(
+    view_name: str | None = None,
+    sheet_name: str | None = None,
+    balloon_type: str = "linear",
+    placement_side: str = "right",
+    offset_mm: float = 15.0,
+    spacing_mm: float = 10.0,
+    targets: list[dict[str, Any]] | None = None,
+    max_balloons: int = 40,
+) -> dict[str, Any]:
+    """Place aligned TCVN assembly position balloons (STV C09 §5, mm -> cm) around a drawing view."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        return add_auto_balloons(
+            app,
+            None,
+            view_name,
+            sheet_name=sheet_name,
+            balloon_type=balloon_type,
+            placement_side=placement_side,
+            offset_mm=offset_mm,
+            spacing_mm=spacing_mm,
+            targets=targets,
+            max_balloons=max_balloons,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_build_drawing_package(
+    output_dir: str,
+    spec: str | dict[str, Any] | None = None,
+    basename: str | None = None,
+    export_pdf: bool = True,
+    export_dxf: bool = False,
+    export_dwg: bool = False,
+    run_review: bool = True,
+    format_parts_list: bool = True,
+    parts_list_style_config: dict[str, Any] | None = None,
+    overwrite: bool = True,
+) -> dict[str, Any]:
+    """Build a multi-format TCVN release package (.idw, .pdf, optional .dxf/.dwg, review, manifest)."""
+    ws_root = default_workspace_root()
+    try:
+        app = connect_inventor(allow_launch=False)
+        target = spec if spec is not None else getattr(app, "ActiveDocument", None)
+        return build_drawing_package(
+            app,
+            target,
+            output_dir,
+            basename=basename,
+            export_pdf=export_pdf,
+            export_dxf=export_dxf,
+            export_dwg=export_dwg,
+            run_review=run_review,
+            format_parts_list=format_parts_list,
+            parts_list_style_config=parts_list_style_config,
+            overwrite=overwrite,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_review_drawing(
+    sheet_name: str | None = None,
+    pdf_path: str | None = None,
+    structure: dict[str, Any] | None = None,
+    spec: dict[str, Any] | None = None,
+    output_dir: str | None = None,
+    report_path: str | None = None,
+    basename: str | None = None,
+    render_pdf_pngs: bool = False,
+    dpi: int = 150,
+    allow_extended_scales: bool = True,
+) -> dict[str, Any]:
+    """Run automated 2D geometric/layout QA, STV C10 pre-release gate, and PDF visual/text audit."""
+    ws_root = default_workspace_root()
+    try:
+        app = None if structure is not None else connect_inventor(allow_launch=False)
+        return review_drawing(
+            app,
+            None,
+            sheet_name=sheet_name,
+            pdf_path=pdf_path,
+            structure=structure,
+            spec=spec,
+            output_dir=output_dir,
+            report_path=report_path,
+            basename=basename,
+            render_pdf_pngs=render_pdf_pngs,
+            dpi=dpi,
+            allow_extended_scales=allow_extended_scales,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+# ---------------------------------------------------------------------------
 # Registry Construction
 # ---------------------------------------------------------------------------
 
@@ -4924,6 +5330,399 @@ def build_registry() -> ToolRegistry:
             min_major=25,
             effect="write",
             handler=inv_generate_drawing_from_spec,
+        )
+    )
+
+    # Phase 2B GD&T, Tolerance Extraction, TCVN Drawing Package (MODIFY_BK), and 2D Drawing QA/Review Tools
+    reg.register(
+        ToolEntry(
+            name="inv_add_datum_identifier",
+            category="drawing",
+            summary="Add an ISO/TCVN Datum Identifier Symbol onto the active drawing sheet (mm -> cm).",
+            description=(
+                "Creates a Datum Identifier Symbol via Sheet.DatumIdentifierSymbols when available, "
+                "falling back cleanly on Inventor 2021 (Major 25) to FeatureControlFrames.Add(DatumIdentifier) "
+                "or a framed ISO filled-triangle LeaderNote (kDatum60FilledArrowheadType=71955 per STV B01 §6)."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "datum_label": {"type": "string", "default": "A", "description": "1-2 uppercase ISO datum letters (e.g. 'A')."},
+                    "target_point_mm": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                    "leader_points_mm": {
+                        "type": ["array", "null"],
+                        "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                    },
+                    "sheet_name": {"type": ["string", "null"]},
+                    "view_name": {"type": ["string", "null"]},
+                    "arrowhead_type": {"type": "string", "default": "datum_filled"},
+                    "attach_to_curve": {"type": "boolean", "default": False},
+                    "curve_index": {"type": ["integer", "null"], "minimum": 1},
+                    "style_name": {"type": ["string", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("gdt", "datum", "identifier", "symbol", "iso_1101", "b01", "drawing"),
+            min_major=25,
+            effect="write",
+            handler=inv_add_datum_identifier,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_add_feature_control_frame",
+            category="drawing",
+            summary="Add a single or composite GD&T Feature Control Frame aligned with STV B01/B02 (mm -> cm).",
+            description=(
+                "Creates a native FeatureControlFrame via Sheet.FeatureControlFrames supporting perpendicularity, "
+                "flatness, parallelism, concentricity/coaxiality, circular/total runout, position, cylindricity, "
+                "circularity, profile, material conditions (M/L/S), diameter zones, comma decimals, and optional "
+                "STV B02 grade lookup via standards/scripts/geom_tol.py --json."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "geometric_characteristic": {"type": ["string", "null"]},
+                    "tolerance_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "datum_refs": {"type": ["array", "null"], "description": "Up to 3 ordered datum references (strings or modifier dicts)."},
+                    "material_condition": {"type": ["string", "null"], "enum": ["M", "MMC", "L", "LMC", "S", "RFS", None]},
+                    "diameter_zone": {"type": "boolean", "default": False},
+                    "spherical_diameter": {"type": "boolean", "default": False},
+                    "lower_tolerance_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "projected_zone_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "free_state": {"type": "boolean", "default": False},
+                    "leader_points_mm": {
+                        "type": ["array", "null"],
+                        "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                    },
+                    "target_point_mm": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                    "sheet_name": {"type": ["string", "null"]},
+                    "view_name": {"type": ["string", "null"]},
+                    "all_around": {"type": "boolean", "default": False},
+                    "datum_identifier": {"type": "string", "default": ""},
+                    "notes": {"type": "string", "default": ""},
+                    "rows": {"type": ["array", "null"], "description": "Optional multi-row / composite FCF row specifications."},
+                    "style_name": {"type": ["string", "null"]},
+                    "attach_to_curve": {"type": "boolean", "default": False},
+                    "curve_index": {"type": ["integer", "null"], "minimum": 1},
+                    "comma_decimal": {"type": "boolean", "default": True},
+                    "use_aigdt_tags": {"type": "boolean", "default": False},
+                    "stv_grade": {"type": ["integer", "null"], "minimum": 3, "maximum": 12},
+                    "stv_nominal_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("gdt", "fcf", "feature_control_frame", "perpendicularity", "flatness", "runout", "position", "b01", "b02"),
+            min_major=25,
+            effect="write",
+            handler=inv_add_feature_control_frame,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_add_surface_texture_symbol",
+            category="drawing",
+            summary="Add a Surface Texture Symbol (Ra/Rz, comma decimal) per STV B03 (mm -> cm).",
+            description=(
+                "Creates a native SurfaceTextureSymbol via Sheet.SurfaceTextureSymbols with STV B03 machining "
+                "requirement types (basic, material_removal_required, material_removal_prohibited), comma-decimal "
+                "Ra/Rz formatting, lay direction, and read-only STV B03 preferred roughness checking."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "ra_um": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "rz_um": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "ra_min_um": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "machining_requirement": {
+                        "type": "string",
+                        "default": "material_removal_required",
+                        "enum": ["basic", "material_removal_required", "material_removal_prohibited"],
+                    },
+                    "leader_points_mm": {
+                        "type": ["array", "null"],
+                        "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                    },
+                    "target_point_mm": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                    "sheet_name": {"type": ["string", "null"]},
+                    "view_name": {"type": ["string", "null"]},
+                    "all_around": {"type": "boolean", "default": False},
+                    "majority": {"type": "boolean", "default": False},
+                    "force_tail": {"type": "boolean", "default": False},
+                    "production_method": {"type": "string", "default": ""},
+                    "sampling_length": {"type": "string", "default": ""},
+                    "lay_direction": {"type": ["string", "null"]},
+                    "machining_allowance": {"type": "string", "default": ""},
+                    "additional_roughness": {"type": "string", "default": ""},
+                    "style_name": {"type": ["string", "null"]},
+                    "attach_to_curve": {"type": "boolean", "default": False},
+                    "curve_index": {"type": ["integer", "null"], "minimum": 1},
+                    "comma_decimal": {"type": "boolean", "default": True},
+                    "iso_1302_2002_prefix": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("surface", "texture", "roughness", "ra", "rz", "b03", "gdt", "drawing"),
+            min_major=25,
+            effect="write",
+            handler=inv_add_surface_texture_symbol,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_add_leader_note",
+            category="drawing",
+            summary="Add a Leader Note onto the active drawing sheet via LeaderNotes.Add (mm -> cm).",
+            description=(
+                "Creates a native LeaderNote via Sheet.DrawingNotes.LeaderNotes.Add converting external mm "
+                "leader coordinates to Inventor internal cm (mm / 10.0) with optional TCVN TextStyle override."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["text"],
+                "properties": {
+                    "text": {"type": "string", "minLength": 1},
+                    "leader_points_mm": {
+                        "type": ["array", "null"],
+                        "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                    },
+                    "target_point_mm": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                    "sheet_name": {"type": ["string", "null"]},
+                    "view_name": {"type": ["string", "null"]},
+                    "text_style": {"type": ["string", "null"]},
+                    "dimension_style": {"type": ["string", "null"]},
+                    "arrowhead_type": {"type": ["string", "null"]},
+                    "attach_to_curve": {"type": "boolean", "default": False},
+                    "curve_index": {"type": ["integer", "null"], "minimum": 1},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("leader", "note", "callout", "annotation", "drawing", "tcvn"),
+            min_major=25,
+            effect="write",
+            handler=inv_add_leader_note,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_apply_gdt_annotations",
+            category="drawing",
+            summary="Batch-apply datums, FCFs, surface texture symbols, and leader notes onto a drawing.",
+            description=(
+                "Pre-validates and applies a structured batch of GD&T datums, Feature Control Frames, "
+                "Surface Texture Symbols, and Leader Notes onto the active DrawingDocument, returning "
+                "per-symbol evidence."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["annotations_spec"],
+                "properties": {
+                    "annotations_spec": {
+                        "description": "Categorized dict ({datums, feature_control_frames, surface_textures, leader_notes}) or typed list.",
+                    },
+                    "sheet_name": {"type": ["string", "null"]},
+                    "strict_datum_check": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("gdt", "batch", "datum", "fcf", "surface_texture", "leader_note", "drawing"),
+            min_major=25,
+            effect="write",
+            handler=inv_apply_gdt_annotations,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_extract_tolerances",
+            category="drawing",
+            summary="Extract tolerances, ISO fits, threads, FCFs, and roughness backed by STV scripts.",
+            description=(
+                "Read-only extractor across 3D parts (Parameters, HoleFeatures, ThreadFeatures, iProperties) "
+                "and 2D .idw sheets (DrawingDimensions, HoleThreadNotes, FeatureControlFrames, "
+                "SurfaceTextureSymbols). Delegates ISO 286 fit and metric thread lookups to "
+                "standards/scripts/*.py --json (-B) and tags [KN] / 'Chưa có' without fabricating values."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "sheet_name": {"type": ["string", "null"]},
+                    "resolve_stv": {"type": "boolean", "default": True},
+                    "csv_output_path": {"type": ["string", "null"], "description": "Optional CSV output path inside CAD-Workspace\\Inventor."},
+                    "overwrite": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("tolerance", "extract", "fit", "thread", "gdt", "roughness", "stv", "iso_286", "a09"),
+            min_major=25,
+            effect="read",
+            handler=inv_extract_tolerances,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_format_parts_list_tcvn",
+            category="drawing",
+            summary="Format an Inventor Parts List to TCVN/company rules (headless MODIFY_BK VBA port).",
+            description=(
+                "Headless Python port of MODIFY_BK: applies TCVN 3824:1983 column widths (parsed read-only from "
+                "STV C09, converted mm -> cm), alignments, TCVN 2.5 text style, KTM BL bottom-up / KTM BK top-down "
+                "placement, 3-group suffix classification (00/DON VI LAP, manufactured/CHI TIET, TC/CHI TIET MUA SAN), "
+                "top TAI LIEU (<Part Number>.BL + <Subject>) block, and SaveItemOverridesToBOM() with zero UI dialogs."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "sheet_name": {"type": ["string", "null"]},
+                    "parts_list_index": {"type": "integer", "minimum": 1, "default": 1},
+                    "style_config": {"type": ["object", "null"], "description": "Optional column width/alignment/direction/style overrides."},
+                    "apply_modify_bk_grouping": {"type": "boolean", "default": True},
+                    "reposition": {"type": "boolean", "default": True},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("parts_list", "bom", "modify_bk", "tcvn", "bang_ke", "ktm_bk", "ktm_bl", "vba", "drawing"),
+            min_major=25,
+            effect="write",
+            handler=inv_format_parts_list_tcvn,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_add_parts_list",
+            category="drawing",
+            summary="Place a Parts List on an assembly/BOM drawing sheet (mm -> cm) with optional TCVN formatting.",
+            description=(
+                "Calls Sheet.PartsLists.Add on the active DrawingDocument converting placement coordinates "
+                "mm -> cm and optionally invokes format_parts_list_tcvn (MODIFY_BK port)."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "view_name": {"type": ["string", "null"]},
+                    "sheet_name": {"type": ["string", "null"]},
+                    "position_mm": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                    "level": {"type": "string", "enum": ["structured", "first_level", "parts_only", "structured_all_levels"], "default": "structured"},
+                    "numbering_scheme": {"type": "string", "enum": ["numeric", "lowercase_alpha", "uppercase_alpha"], "default": "numeric"},
+                    "number_of_sections": {"type": "integer", "minimum": 1, "default": 1},
+                    "wrap_left": {"type": "boolean", "default": True},
+                    "format_tcvn": {"type": "boolean", "default": True},
+                    "style_config": {"type": ["object", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("parts_list", "bom", "assembly", "drawing", "tcvn", "c09"),
+            min_major=25,
+            effect="write",
+            handler=inv_add_parts_list,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_add_balloons",
+            category="drawing",
+            summary="Place aligned TCVN assembly position balloons around a drawing view (mm -> cm).",
+            description=(
+                "Places aligned position balloons (STV C09 §5) on the active DrawingDocument converting "
+                "leader coordinates from mm to Inventor internal cm (mm / 10.0)."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "view_name": {"type": ["string", "null"]},
+                    "sheet_name": {"type": ["string", "null"]},
+                    "balloon_type": {
+                        "type": "string",
+                        "enum": ["linear", "underline", "none", "circular_one", "circular_two", "hexagon", "rectangle"],
+                        "default": "linear",
+                    },
+                    "placement_side": {"type": "string", "enum": ["right", "left", "top", "bottom"], "default": "right"},
+                    "offset_mm": {"type": "number", "default": 15.0},
+                    "spacing_mm": {"type": "number", "default": 10.0},
+                    "targets": {"type": ["array", "null"], "description": "Optional explicit balloon target/position pairs in mm."},
+                    "max_balloons": {"type": "integer", "minimum": 1, "default": 40},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("balloon", "item_number", "assembly", "drawing", "tcvn", "c09"),
+            min_major=25,
+            effect="write",
+            handler=inv_add_balloons,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_build_drawing_package",
+            category="drawing",
+            summary="Build a multi-format TCVN 2D release package (.idw, .pdf, optional .dxf/.dwg, review, manifest).",
+            description=(
+                "Orchestrates .idw creation/update, MODIFY_BK Parts List formatting, PDF/DXF/DWG export via "
+                "inv_export.export_via_translator (_set_nvm_option safe), automated inv_drawing_review STV C10 "
+                "gate, and SHA-256 drawing_package_manifest.json strictly inside CAD-Workspace\\Inventor."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["output_dir"],
+                "properties": {
+                    "output_dir": {"type": "string", "minLength": 1},
+                    "spec": {"description": "Optional DrawingSpec dict or JSON file path (omit to package the active DrawingDocument)."},
+                    "basename": {"type": ["string", "null"]},
+                    "export_pdf": {"type": "boolean", "default": True},
+                    "export_dxf": {"type": "boolean", "default": False},
+                    "export_dwg": {"type": "boolean", "default": False},
+                    "run_review": {"type": "boolean", "default": True},
+                    "format_parts_list": {"type": "boolean", "default": True},
+                    "parts_list_style_config": {"type": ["object", "null"]},
+                    "overwrite": {"type": "boolean", "default": True},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("drawing", "package", "release", "pdf", "dxf", "dwg", "manifest", "modify_bk", "review"),
+            min_major=25,
+            effect="write",
+            handler=inv_build_drawing_package,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_review_drawing",
+            category="drawing",
+            summary="Run automated 2D layout QA, STV C10 pre-release gate, and PDF visual/text audit.",
+            description=(
+                "Audits .idw layout in mm (view overlaps, KV border margin violations, KTM/KTM BL/KTM BK titleblock "
+                "collisions, note/parts-list overlaps), STV C10 rules (First-Angle B1, TCVN standard, C02 scales, "
+                "ISO 2768-mK and forbidden TCVN 2263-1 block, <SUBJECT>/<PART NUMBER>/<MATERIAL>/<MASS>, comma decimals), "
+                "and PyMuPDF PDF visual/text audit (degrading gracefully if fitz is absent)."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "sheet_name": {"type": ["string", "null"]},
+                    "pdf_path": {"type": ["string", "null"]},
+                    "structure": {"type": ["object", "null"], "description": "Optional offline normalized mm structure dict (skips COM)."},
+                    "spec": {"type": ["object", "null"]},
+                    "output_dir": {"type": ["string", "null"], "description": "Optional directory inside CAD-Workspace\\Inventor for *_drawing_review.json."},
+                    "report_path": {"type": ["string", "null"]},
+                    "basename": {"type": ["string", "null"]},
+                    "render_pdf_pngs": {"type": "boolean", "default": False},
+                    "dpi": {"type": "integer", "minimum": 72, "default": 150},
+                    "allow_extended_scales": {"type": "boolean", "default": True},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("drawing", "review", "qa", "c10", "stv", "collision", "pdf", "pymupdf", "tcvn", "audit"),
+            min_major=25,
+            effect="read",
+            handler=inv_review_drawing,
         )
     )
 

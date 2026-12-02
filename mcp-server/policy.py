@@ -58,10 +58,12 @@ _READ: frozenset[str] = frozenset(
         "inv_get_appearance",
         # Phase 2A read-only TCVN 2D drawing specification & First-Angle layout validator
         "inv_validate_drawing_spec",
+        # Phase 2B read-only tolerance extraction & drawing review (write when persisting CSV/JSON/PNG)
+        "inv_extract_tolerances",
+        "inv_review_drawing",
         # Planned read-only Phase 1B / Phase 2 / Phase 3 tools
         "inv_measure_geometry",
         "inv_inspect_sketches",
-        "inv_extract_tolerances",
         "inv_validate_design_spec",
     }
 )
@@ -110,12 +112,21 @@ _WRITE: frozenset[str] = frozenset(
         "inv_sync_sheet_names",
         "inv_export_drawing_pdf",
         "inv_generate_drawing_from_spec",
-        # Planned Phase 2B / Phase 3 write tools
+        # Phase 2B GD&T annotations, Parts List (MODIFY_BK), Balloons & release package builder
+        "inv_add_datum_identifier",
+        "inv_add_feature_control_frame",
+        "inv_add_surface_texture_symbol",
+        "inv_add_leader_note",
+        "inv_apply_gdt_annotations",
+        "inv_format_parts_list_tcvn",
+        "inv_add_parts_list",
+        "inv_add_balloons",
+        "inv_build_drawing_package",
+        # Planned Phase 3 write tools
         "inv_open_document",
         "inv_export_active",
         "inv_review_active",
         "inv_generate_drawing",
-        "inv_review_drawing",
         "inv_add_gdt_annotation",
         "inv_add_component",
         "inv_add_constraint",
@@ -201,6 +212,17 @@ _NOTES: dict[str, str] = {
     "inv_sync_sheet_names": "Renames drawing sheets to <Stock Number>-<Part Number> (or <Part Number> fallback) from the first view's referenced model iProperties.",
     "inv_export_drawing_pdf": "Exports the active DrawingDocument to PDF inside CAD-Workspace\\Inventor via Inventor PDF Translator Add-in.",
     "inv_generate_drawing_from_spec": "Generates an end-to-end TCVN 2D drawing (.idw + .pdf) from a DrawingSpec (read-only plan preview when dry_run=true).",
+    "inv_add_datum_identifier": "Adds an ISO/TCVN Datum Identifier Symbol onto the active DrawingDocument inside a transaction (mm -> cm).",
+    "inv_add_feature_control_frame": "Adds a single or multi-row/composite GD&T Feature Control Frame aligned with STV B01/B02 (mm -> cm).",
+    "inv_add_surface_texture_symbol": "Adds a Surface Texture Symbol (Ra/Rz, machining requirement, comma decimal) per STV B03 (mm -> cm).",
+    "inv_add_leader_note": "Adds a Leader Note via Sheet.DrawingNotes.LeaderNotes.Add inside a transaction (mm -> cm).",
+    "inv_apply_gdt_annotations": "Batch-applies datums, FCFs, surface textures, and leader notes onto the active DrawingDocument.",
+    "inv_extract_tolerances": "Read-only extraction of 3D/2D dimensional tolerances, ISO fits, threads, FCFs, and roughness backed by STV scripts (writes CSV only when csv_output_path is set).",
+    "inv_format_parts_list_tcvn": "Headless MODIFY_BK port formatting TCVN BOM columns (mm -> cm), 3-group sorting/headers, TAI LIEU block, and SaveItemOverridesToBOM().",
+    "inv_add_parts_list": "Places a PartsList on the active drawing sheet (mm -> cm) and optionally applies TCVN MODIFY_BK formatting.",
+    "inv_add_balloons": "Places aligned TCVN assembly position balloons (STV C09 §5, mm -> cm) around a drawing view.",
+    "inv_build_drawing_package": "Builds a multi-format TCVN release package (.idw, .pdf, optional .dxf/.dwg), formats Parts List, runs C10 review, and writes drawing_package_manifest.json.",
+    "inv_review_drawing": "Runs 2D geometric/layout QA, STV C10 compliance audit, and PDF visual/text audit (writes *_drawing_review.json / PNGs when output_dir or report_path is set).",
     "inv_read_artifact": "Read-only bounded SHA-256 verified reader for opaque artifact handles strictly inside CAD-Workspace\\Inventor.",
     "inv_close_documents": "May close open Inventor documents; unsaved changes can be lost.",
     "inv_pack_and_go": "Copies assembly and referenced files into a destination folder and may overwrite targets.",
@@ -252,6 +274,14 @@ _ACTIVE_DOCUMENT_WRITES: frozenset[str] = frozenset(
         "inv_add_technical_requirements",
         "inv_sync_sheet_names",
         "inv_export_drawing_pdf",
+        "inv_add_datum_identifier",
+        "inv_add_feature_control_frame",
+        "inv_add_surface_texture_symbol",
+        "inv_add_leader_note",
+        "inv_apply_gdt_annotations",
+        "inv_format_parts_list_tcvn",
+        "inv_add_parts_list",
+        "inv_add_balloons",
         "inv_export_active",
         "inv_review_active",
         "inv_add_gdt_annotation",
@@ -314,6 +344,19 @@ def classify(tool_name: str, arguments: Any = None) -> tuple[Effect, str]:
         if _extract_param(arguments, "dry_run") is True:
             return Effect.READ, "Dry-run spec validation and plan preview without touching Inventor COM or disk."
         return Effect.WRITE, _NOTES[tool_name]
+
+    if tool_name == "inv_extract_tolerances":
+        csv_path = _extract_param(arguments, "csv_output_path")
+        if isinstance(csv_path, str) and csv_path.strip():
+            return Effect.WRITE, f"Writes extracted tolerances CSV to '{csv_path.strip()}'."
+        return Effect.READ, _NOTES[tool_name]
+
+    if tool_name == "inv_review_drawing":
+        out_dir = _extract_param(arguments, "output_dir")
+        rep_path = _extract_param(arguments, "report_path")
+        if (isinstance(out_dir, str) and out_dir.strip()) or (isinstance(rep_path, str) and rep_path.strip()):
+            return Effect.WRITE, "Writes structured drawing review JSON (and optional PDF PNGs) inside CAD-Workspace\\Inventor."
+        return Effect.READ, "In-memory 2D drawing QA, STV C10 compliance audit, and PDF inspection without writing files."
 
     effect = _EFFECTS.get(tool_name, Effect.UNKNOWN)
     if effect is Effect.UNKNOWN:

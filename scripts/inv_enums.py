@@ -331,6 +331,206 @@ class CenterlineTypeEnum(IntEnum):
     kCenteredPatternCenterlineType = 62980
 
 
+class GeometricCharacteristicEnum(IntEnum):
+    """Autodesk Inventor GeometricCharacteristicEnum values for FeatureControlFrameRows (TypeLib verified)."""
+
+    kStraightness = 1
+    kFlatness = 2
+    kCircularity = 4
+    kProfileOfAnyLine = 8
+    kProfileOfAnySurface = 16
+    kAngularity = 32
+    kPerpendicularity = 64
+    kParallelism = 128
+    kPosition = 256
+    kConcentricityAndCoaxiality = 512
+    kCircularRunout = 1024
+    kSymmetry = 2048
+    kTotalRunout = 4096
+    kCylindricity = 8192
+    kParallelProfile = 16384
+    kAxisIntersection = 32768
+    kCircularRunoutFilled = 65536
+    kTotalRunoutFilled = 131072
+    kProfileOfASection = 262144
+    kAxiality = 524288
+
+
+class MaterialConditionEnum(IntEnum):
+    """Autodesk Inventor MaterialConditionEnum values (TypeLib verified)."""
+
+    kMaterialConditionNotSpecified = 114177
+    kRegardlessOfFeatureSizeMaterialCondition = 114178
+    kMaximumMaterialCondition = 114179
+    kLeastMaterialCondition = 114180
+
+
+class MaterialRemovalModifierEnum(IntEnum):
+    """Autodesk Inventor MaterialRemovalModifierEnum bitmask values for FCF modifiers (TypeLib verified)."""
+
+    kMaximumMaterialConditionModifier = 1
+    kLeastMaterialConditionModifier = 2
+    kProjectedToleranceZoneModifier = 4
+    kTangentPlaneModifier = 8
+    kFreeStateModifier = 16
+    kRegardlessOfFeatureSizeModifier = 32
+    kStatisticalToleranceModifier = 64
+    kBetweenModifier = 128
+    kDiameterModifier = 256
+    kEnvelopeRequirementModifier = 512
+    kReciprocityModifier = 1024
+    kSquareModifier = 2048
+    kUnequallyDisposedModifier = 4096
+    kContinuousFeatureModifier = 8192
+    kMedianFeatureModifier = 16384
+    kFromToModifier = 32768
+
+
+class SurfaceTextureTypeEnum(IntEnum):
+    """Autodesk Inventor SurfaceTextureTypeEnum values (TypeLib verified)."""
+
+    kBasicSurfaceType = 76801
+    kMaterialRemovalRequiredSurfaceType = 76802
+    kMaterialRemovalProhibitedSurfaceType = 76803
+
+
+class LayDirectionTypeEnum(IntEnum):
+    """Autodesk Inventor LayDirectionTypeEnum bitmask values for SurfaceTextureSymbols (TypeLib verified)."""
+
+    kParallelToPlaneOfProjection = 1
+    kPerpendicularToPlaneOfProjection = 2
+    kAngularInBothDirections = 4
+    kMultidirectional = 8
+    kCircularRelativeToCenter = 16
+    kRadialRelativeToCenter = 32
+    kParticulateNondirectional = 64
+
+
+class ArrowheadTypeEnum(IntEnum):
+    """Autodesk Inventor ArrowheadTypeEnum values for Leaders and Datum Identifiers (TypeLib verified)."""
+
+    kAsStyleArrowheadType = 71937
+    kOpenArrowheadType = 71938
+    kBlankArrowheadType = 71939
+    kClosedArrowheadType = 71940
+    kFilledArrowheadType = 71941
+    kHalf1FilledArrowheadType = 71942
+    kHalf2FilledArrowheadType = 71943
+    kFlaredArrowheadType = 71944
+    kHalf1FlaredArrowheadType = 71945
+    kHalf2FlaredArrowheadType = 71946
+    kCircleArrowheadType = 71947
+    kNoneArrowheadType = 71948
+    kSmallDotArrowheadType = 71949
+    kLargeDotArrowheadType = 71950
+    kObliqueArrowheadType = 71951
+    kOriginArrowheadType = 71952
+    kThickLineArrowheadType = 71953
+    kDatum60BlankArrowheadType = 71954
+    kDatum60FilledArrowheadType = 71955
+    kDatum45BlankArrowheadType = 71956
+    kDatum45FilledArrowheadType = 71957
+
+
+class DraftingStandardEnum(IntEnum):
+    """Autodesk Inventor DraftingStandardEnum values (TypeLib verified)."""
+
+    kDefault_DraftingStandard = 9729
+    kOther_DraftingStandard = 9730
+    kANSI_DraftingStandard = 9731
+    kBSI_DraftingStandard = 9732
+    kDIN_DraftingStandard = 9733
+    kGB_DraftingStandard = 9734
+    kISO_DraftingStandard = 9735
+    kJIS_DraftingStandard = 9736
+    kGOST_DraftingStandard = 9737
+    kLegacyBSI_DraftingStandard = 9738
+    kLegacyDIN_DraftingStandard = 9739
+    kLegacyGB_DraftingStandard = 9740
+    kLegacyISO_DraftingStandard = 9741
+    kLegacyJIS_DraftingStandard = 9742
+
+
+class PartsListLevelEnum(IntEnum):
+    """Autodesk Inventor PartsListLevelEnum values (TypeLib verified)."""
+
+    kStructured = 46593
+    kFirstLevelComponents = 46593
+    kPartsOnly = 46594
+    kStructuredAllLevels = 46595
+
+
+class PartsListFileFormatEnum(IntEnum):
+    """Autodesk Inventor PartsListFileFormatEnum values for PartsList.Export (TypeLib verified)."""
+
+    kMicrosoftExcel = 48642
+    kTextFileTabDelimited = 48646
+    kTextFileCommaDelimited = 48647
+    kUnicodeTextFileTabDelimited = 48648
+    kUnicodeTextFileCommaDelimited = 48649
+
+
+class TableDirectionEnum(IntEnum):
+    """Autodesk Inventor TableDirectionEnum values for PartsList/CustomTable (TypeLib verified)."""
+
+    kTopDownDirection = 46081
+    kBottomUpDirection = 46082
+
+
+class HeadingPlacementEnum(IntEnum):
+    """Autodesk Inventor HeadingPlacementEnum values for PartsList/CustomTable (TypeLib verified)."""
+
+    kHeadingAtTop = 46337
+    kHeadingAtBottom = 46338
+    kNoHeading = 46339
+
+
+class PropertyTypeEnum(IntEnum):
+    """Autodesk Inventor PropertyTypeEnum values for PartsListColumns.Add (TypeLib verified)."""
+
+    kFileProperty = 45569
+    kCustomProperty = 45570
+    kFilenamePartsListProperty = 45571
+    kItemPartsListProperty = 45572
+    kMassPartsListProperty = 45573
+    kMaterialPartsListProperty = 45574
+    kQuantityPartsListProperty = 45575
+    kBaseQuantityPartsListProperty = 45576
+    kBaseUnitPartsListProperty = 45577
+    kItemQuantityPartsListProperty = 45578
+    kUnitQuantityPartsListProperty = 45579
+    kVolumePartsListProperty = 45580
+
+
+class NumberingSchemeEnum(IntEnum):
+    """Autodesk Inventor NumberingSchemeEnum values for PartsLists.Add and Balloons.Add (TypeLib verified)."""
+
+    kNumericNumbering = 61185
+    kLowercaseAlphaNumbering = 61186
+    kUppercaseAlphaNumbering = 61187
+
+
+class BalloonTypeEnum(IntEnum):
+    """Autodesk Inventor BalloonTypeEnum values (TypeLib verified)."""
+
+    kCircularWithOneEntryBalloonType = 48129
+    kCircularWithTwoEntriesBalloonType = 48130
+    kHexagonBalloonType = 48131
+    kLinearBalloonType = 48132
+    kNoneBalloonType = 48133
+    kSketchedSymbolBalloonType = 48134
+    kRectangleBalloonType = 48135
+
+
+class BalloonDirectionEnum(IntEnum):
+    """Autodesk Inventor BalloonDirectionEnum values (TypeLib verified)."""
+
+    kTopDirection = 48385
+    kBottomDirection = 48386
+    kLeftDirection = 48387
+    kRightDirection = 48388
+
+
 class ProjectionTypeEnum(IntEnum):
     """Autodesk Inventor drafting projection angle enum values."""
 
@@ -880,6 +1080,39 @@ class ObjectTypeEnum(IntEnum):
     kCameraObject = 50345472
     kTranslatorAddInObject = 50343936
 
+    # Drawing GD&T, Surface Texture, LeaderNote, PartsList, Balloon & Dimension objects (Phase 2B, TypeLib verified)
+    kPartsListsObject = 117443840
+    kPartsListObject = 117444096
+    kPartsListColumnsObject = 117444352
+    kPartsListColumnObject = 117444608
+    kPartsListRowsObject = 117444864
+    kPartsListRowObject = 117445120
+    kPartsListCellObject = 117445376
+    kDrawingDimensionsObject = 117454592
+    kDrawingDimensionObject = 117454848
+    kGeneralDimensionsObject = 117455104
+    kGeneralDimensionObject = 117456896
+    kBalloonsObject = 117462784
+    kBalloonObject = 117463040
+    kBalloonValueSetsObject = 117463552
+    kBalloonValueSetObject = 117463808
+    kLeaderNotesObject = 117472768
+    kLeaderNoteObject = 117473024
+    kLinearGeneralDimensionObject = 117474560
+    kAngularGeneralDimensionObject = 117474816
+    kRadiusGeneralDimensionObject = 117475072
+    kDiameterGeneralDimensionObject = 117475328
+    kFeatureControlFramesObject = 117482752
+    kFeatureControlFrameObject = 117483008
+    kFeatureControlFrameRowsObject = 117483264
+    kFeatureControlFrameRowObject = 117483520
+    kSurfaceTextureSymbolsObject = 117483776
+    kSurfaceTextureSymbolObject = 117484032
+    kHoleThreadNotesObject = 117491456
+    kHoleThreadNoteObject = 117491712
+    kSurfaceTextureSymbolDefinitionObject = 117496832
+    kSurfaceTextureISODefinitionObject = 117498368
+
 
 # Top-level aliases for convenient direct imports
 PartFeatureExtentEnum = ExtentTypeEnum
@@ -1358,3 +1591,105 @@ def drawing_view_type_name(view_type: int) -> str:
 def drawing_view_style_name(view_style: int) -> str:
     """Return a normalized lowercase label for a DrawingViewStyleEnum integer."""
     return DRAWING_VIEW_STYLE_NAMES.get(int(view_style), f"unknown({view_style})")
+
+
+GEOMETRIC_CHARACTERISTIC_NAMES: dict[int, str] = {
+    int(GeometricCharacteristicEnum.kStraightness): "straightness",
+    int(GeometricCharacteristicEnum.kFlatness): "flatness",
+    int(GeometricCharacteristicEnum.kCircularity): "circularity",
+    int(GeometricCharacteristicEnum.kCylindricity): "cylindricity",
+    int(GeometricCharacteristicEnum.kProfileOfAnyLine): "line_profile",
+    int(GeometricCharacteristicEnum.kProfileOfAnySurface): "surface_profile",
+    int(GeometricCharacteristicEnum.kAngularity): "angularity",
+    int(GeometricCharacteristicEnum.kPerpendicularity): "perpendicularity",
+    int(GeometricCharacteristicEnum.kParallelism): "parallelism",
+    int(GeometricCharacteristicEnum.kPosition): "position",
+    int(GeometricCharacteristicEnum.kConcentricityAndCoaxiality): "concentricity",
+    int(GeometricCharacteristicEnum.kSymmetry): "symmetry",
+    int(GeometricCharacteristicEnum.kCircularRunout): "circular_runout",
+    int(GeometricCharacteristicEnum.kTotalRunout): "total_runout",
+    int(GeometricCharacteristicEnum.kCircularRunoutFilled): "circular_runout_filled",
+    int(GeometricCharacteristicEnum.kTotalRunoutFilled): "total_runout_filled",
+    int(GeometricCharacteristicEnum.kAxisIntersection): "axis_intersection",
+    int(GeometricCharacteristicEnum.kParallelProfile): "parallel_profile",
+    int(GeometricCharacteristicEnum.kProfileOfASection): "section_profile",
+    int(GeometricCharacteristicEnum.kAxiality): "axiality",
+}
+
+SURFACE_TEXTURE_TYPE_NAMES: dict[int, str] = {
+    int(SurfaceTextureTypeEnum.kBasicSurfaceType): "basic",
+    int(SurfaceTextureTypeEnum.kMaterialRemovalRequiredSurfaceType): "material_removal_required",
+    int(SurfaceTextureTypeEnum.kMaterialRemovalProhibitedSurfaceType): "material_removal_prohibited",
+}
+
+LAY_DIRECTION_NAMES: dict[int, str] = {
+    int(LayDirectionTypeEnum.kParallelToPlaneOfProjection): "parallel",
+    int(LayDirectionTypeEnum.kPerpendicularToPlaneOfProjection): "perpendicular",
+    int(LayDirectionTypeEnum.kAngularInBothDirections): "crossed",
+    int(LayDirectionTypeEnum.kMultidirectional): "multidirectional",
+    int(LayDirectionTypeEnum.kCircularRelativeToCenter): "circular",
+    int(LayDirectionTypeEnum.kRadialRelativeToCenter): "radial",
+    int(LayDirectionTypeEnum.kParticulateNondirectional): "particulate",
+}
+
+PARTS_LIST_LEVEL_NAMES: dict[int, str] = {
+    int(PartsListLevelEnum.kStructured): "structured",
+    int(PartsListLevelEnum.kPartsOnly): "parts_only",
+    int(PartsListLevelEnum.kStructuredAllLevels): "structured_all_levels",
+}
+
+TABLE_DIRECTION_NAMES: dict[int, str] = {
+    int(TableDirectionEnum.kTopDownDirection): "top_down",
+    int(TableDirectionEnum.kBottomUpDirection): "bottom_up",
+}
+
+HEADING_PLACEMENT_NAMES: dict[int, str] = {
+    int(HeadingPlacementEnum.kHeadingAtTop): "top",
+    int(HeadingPlacementEnum.kHeadingAtBottom): "bottom",
+    int(HeadingPlacementEnum.kNoHeading): "none",
+}
+
+BALLOON_TYPE_NAMES: dict[int, str] = {
+    int(BalloonTypeEnum.kCircularWithOneEntryBalloonType): "circular_one",
+    int(BalloonTypeEnum.kCircularWithTwoEntriesBalloonType): "circular_two",
+    int(BalloonTypeEnum.kHexagonBalloonType): "hexagon",
+    int(BalloonTypeEnum.kLinearBalloonType): "linear",
+    int(BalloonTypeEnum.kNoneBalloonType): "none",
+    int(BalloonTypeEnum.kSketchedSymbolBalloonType): "sketched_symbol",
+    int(BalloonTypeEnum.kRectangleBalloonType): "rectangle",
+}
+
+
+def geometric_characteristic_name(code: int) -> str:
+    """Return a normalized lowercase label for a GeometricCharacteristicEnum integer."""
+    return GEOMETRIC_CHARACTERISTIC_NAMES.get(int(code), f"unknown({code})")
+
+
+def surface_texture_type_name(code: int) -> str:
+    """Return a normalized lowercase label for a SurfaceTextureTypeEnum integer."""
+    return SURFACE_TEXTURE_TYPE_NAMES.get(int(code), f"unknown({code})")
+
+
+def lay_direction_name(code: int) -> str:
+    """Return a normalized lowercase label for a LayDirectionTypeEnum integer."""
+    return LAY_DIRECTION_NAMES.get(int(code), f"unknown({code})")
+
+
+def parts_list_level_name(code: int) -> str:
+    """Return a normalized lowercase label for a PartsListLevelEnum integer."""
+    return PARTS_LIST_LEVEL_NAMES.get(int(code), f"unknown({code})")
+
+
+def table_direction_name(code: int) -> str:
+    """Return a normalized lowercase label for a TableDirectionEnum integer."""
+    return TABLE_DIRECTION_NAMES.get(int(code), f"unknown({code})")
+
+
+def heading_placement_name(code: int) -> str:
+    """Return a normalized lowercase label for a HeadingPlacementEnum integer."""
+    return HEADING_PLACEMENT_NAMES.get(int(code), f"unknown({code})")
+
+
+def balloon_type_name(code: int) -> str:
+    """Return a normalized lowercase label for a BalloonTypeEnum integer."""
+    return BALLOON_TYPE_NAMES.get(int(code), f"unknown({code})")
