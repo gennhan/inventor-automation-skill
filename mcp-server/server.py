@@ -247,6 +247,28 @@ from inv_weldment import (  # noqa: E402
     extract_cut_list,
     inspect_weldment,
 )
+from inv_standard_parts import (  # noqa: E402
+    HelicalSpringSpec,
+    SprocketSpec,
+    SpurGearSpec,
+    calculate_external_spur_gear,
+    calculate_gear_center_distance,
+    calculate_helical_spring,
+    calculate_roller_sprocket,
+    create_helical_spring,
+    create_roller_sprocket,
+    create_spur_gear,
+)
+from inv_import_mesh_reference import (  # noqa: E402
+    import_mesh_reference as import_mesh_reference_file,
+    inspect_mesh_reference as inspect_mesh_reference_doc,
+)
+from inv_motion import (  # noqa: E402
+    inspect_motion_constraints as inspect_motion_constraints_doc,
+    run_kinematic_motion_study,
+    validate_motion_study as validate_motion_study_doc,
+    validate_motion_study_summary,
+)
 
 
 def _resolve_workspace_output(candidate: str | Path) -> Path:
@@ -4229,6 +4251,409 @@ def inv_copy_gdt_annotations(
 
 
 # ---------------------------------------------------------------------------
+# Phase 3B-2 Tool Implementations (Standard Parts, Mesh Reference & Motion)
+# ---------------------------------------------------------------------------
+
+
+def inv_calculate_standard_part(
+    part_type: str,
+    parameters: dict[str, Any],
+    mate_teeth: int | None = None,
+    mate_profile_shift: float = 0.0,
+) -> dict[str, Any]:
+    """Pure-function parametric geometry and STV calculation for spur_gear, helical_spring, or roller_sprocket."""
+    try:
+        kind = str(part_type or "").strip().lower()
+        params = dict(parameters or {})
+        if kind in {"spur_gear", "gear"}:
+            spec = SpurGearSpec(
+                module_mm=params["module_mm"],
+                teeth=params["teeth"],
+                face_width_mm=params.get("face_width_mm", params["module_mm"] * 10.0),
+                pressure_angle_deg=params.get("pressure_angle_deg", 20.0),
+                bore_diameter_mm=params.get("bore_diameter_mm", 0.0),
+                profile_shift_coeff=params.get("profile_shift_coeff", 0.0),
+                addendum_coeff=params.get("addendum_coeff", 1.0),
+                dedendum_coeff=params.get("dedendum_coeff", 1.25),
+                hub_diameter_mm=params.get("hub_diameter_mm", 0.0),
+                hub_length_mm=params.get("hub_length_mm", 0.0),
+                keyway=bool(params.get("keyway", False)),
+                keyway_width_mm=params.get("keyway_width_mm"),
+                keyway_depth_mm=params.get("keyway_depth_mm"),
+                involute_segments=params.get("involute_segments", 12),
+                tip_arc_segments=params.get("tip_arc_segments", 4),
+                root_arc_segments=params.get("root_arc_segments", 5),
+                build_strategy=params.get("build_strategy", "circular_pattern"),
+            )
+            geom = calculate_external_spur_gear(spec)
+            out = {"ok": True, "part_type": "spur_gear", **geom.evidence()}
+            if mate_teeth is not None:
+                out["center_distance"] = calculate_gear_center_distance(
+                    spec.module_mm,
+                    spec.teeth,
+                    int(mate_teeth),
+                    profile_shift_1=spec.profile_shift_coeff,
+                    profile_shift_2=float(mate_profile_shift),
+                    pressure_angle_deg=spec.pressure_angle_deg,
+                )
+            return out
+        if kind in {"helical_spring", "spring"}:
+            spec = HelicalSpringSpec(
+                wire_diameter_mm=params["wire_diameter_mm"],
+                mean_diameter_mm=params.get("mean_diameter_mm"),
+                outer_diameter_mm=params.get("outer_diameter_mm"),
+                free_length_mm=params.get("free_length_mm"),
+                helix_height_mm=params.get("helix_height_mm"),
+                total_coils=params.get("total_coils"),
+                turns=params.get("turns"),
+                end_type=params.get("end_type", "open"),
+                spring_type=params.get("spring_type", "compression"),
+                clockwise=bool(params.get("clockwise", False)),
+                coil_mode=params.get("coil_mode", "revolution_and_height"),
+                shear_modulus_mpa=params.get("shear_modulus_mpa"),
+                flat_transition_angle_deg=params.get("flat_transition_angle_deg", 90.0),
+                flat_end_angle_deg=params.get("flat_end_angle_deg", 270.0),
+                samples_per_coil=params.get("samples_per_coil", 36),
+            )
+            geom = calculate_helical_spring(spec)
+            return {"ok": True, "part_type": "helical_spring", **geom.evidence()}
+        if kind in {"roller_sprocket", "sprocket"}:
+            spec = SprocketSpec(
+                chain_pitch_mm=params["chain_pitch_mm"],
+                roller_diameter_mm=params["roller_diameter_mm"],
+                teeth=params["teeth"],
+                thickness_mm=params.get("thickness_mm", params["chain_pitch_mm"] * 0.5),
+                bore_diameter_mm=params.get("bore_diameter_mm", 0.0),
+                hub_diameter_mm=params.get("hub_diameter_mm", 0.0),
+                hub_length_mm=params.get("hub_length_mm", 0.0),
+                keyway=bool(params.get("keyway", False)),
+                keyway_width_mm=params.get("keyway_width_mm"),
+                keyway_depth_mm=params.get("keyway_depth_mm"),
+                seat_samples=params.get("seat_samples", 8),
+                build_strategy=params.get("build_strategy", "circular_pattern"),
+            )
+            geom = calculate_roller_sprocket(spec)
+            return {"ok": True, "part_type": "roller_sprocket", **geom.evidence()}
+        raise ValueError(
+            f"Unsupported part_type '{part_type}'. Expected 'spur_gear', 'helical_spring', or 'roller_sprocket'."
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", "error": str(exc)}
+
+
+def inv_create_spur_gear(
+    module_mm: float,
+    teeth: int,
+    face_width_mm: float,
+    pressure_angle_deg: float = 20.0,
+    bore_diameter_mm: float = 0.0,
+    profile_shift_coeff: float = 0.0,
+    addendum_coeff: float = 1.0,
+    dedendum_coeff: float = 1.25,
+    hub_diameter_mm: float = 0.0,
+    hub_length_mm: float = 0.0,
+    keyway: bool = False,
+    keyway_width_mm: float | None = None,
+    keyway_depth_mm: float | None = None,
+    involute_segments: int = 12,
+    tip_arc_segments: int = 4,
+    root_arc_segments: int = 5,
+    build_strategy: str = "circular_pattern",
+    plane_name: str = "XY Plane",
+    create_new_part: bool = False,
+    output_path: str | None = None,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Generate a headless native Inventor involute spur gear (.ipt) with optional hub/bore/keyway."""
+    ws_root = default_workspace_root()
+    try:
+        spec = SpurGearSpec(
+            module_mm=module_mm,
+            teeth=teeth,
+            face_width_mm=face_width_mm,
+            pressure_angle_deg=pressure_angle_deg,
+            bore_diameter_mm=bore_diameter_mm,
+            profile_shift_coeff=profile_shift_coeff,
+            addendum_coeff=addendum_coeff,
+            dedendum_coeff=dedendum_coeff,
+            hub_diameter_mm=hub_diameter_mm,
+            hub_length_mm=hub_length_mm,
+            keyway=keyway,
+            keyway_width_mm=keyway_width_mm,
+            keyway_depth_mm=keyway_depth_mm,
+            involute_segments=involute_segments,
+            tip_arc_segments=tip_arc_segments,
+            root_arc_segments=root_arc_segments,
+            build_strategy=build_strategy,
+        )
+        if dry_run:
+            return create_spur_gear(None, spec, plane_name=plane_name, dry_run=True, workspace_root=ws_root)
+        app = connect_inventor(allow_launch=False)
+        return create_spur_gear(
+            app,
+            spec,
+            plane_name=plane_name,
+            create_new_part=create_new_part,
+            output_path=output_path,
+            dry_run=False,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_create_helical_spring(
+    wire_diameter_mm: float,
+    mean_diameter_mm: float | None = None,
+    outer_diameter_mm: float | None = None,
+    free_length_mm: float | None = None,
+    helix_height_mm: float | None = None,
+    total_coils: float | None = None,
+    turns: float | None = None,
+    end_type: str = "open",
+    spring_type: str = "compression",
+    clockwise: bool = False,
+    coil_mode: str = "revolution_and_height",
+    shear_modulus_mpa: float | None = None,
+    flat_transition_angle_deg: float = 90.0,
+    flat_end_angle_deg: float = 270.0,
+    plane_name: str = "XZ Plane",
+    create_new_part: bool = False,
+    output_path: str | None = None,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Generate a headless native Inventor helical spring (.ipt) via CoilFeatures."""
+    ws_root = default_workspace_root()
+    try:
+        spec = HelicalSpringSpec(
+            wire_diameter_mm=wire_diameter_mm,
+            mean_diameter_mm=mean_diameter_mm,
+            outer_diameter_mm=outer_diameter_mm,
+            free_length_mm=free_length_mm,
+            helix_height_mm=helix_height_mm,
+            total_coils=total_coils,
+            turns=turns,
+            end_type=end_type,
+            spring_type=spring_type,
+            clockwise=clockwise,
+            coil_mode=coil_mode,
+            shear_modulus_mpa=shear_modulus_mpa,
+            flat_transition_angle_deg=flat_transition_angle_deg,
+            flat_end_angle_deg=flat_end_angle_deg,
+        )
+        if dry_run:
+            return create_helical_spring(None, spec, plane_name=plane_name, dry_run=True, workspace_root=ws_root)
+        app = connect_inventor(allow_launch=False)
+        return create_helical_spring(
+            app,
+            spec,
+            plane_name=plane_name,
+            create_new_part=create_new_part,
+            output_path=output_path,
+            dry_run=False,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_create_roller_sprocket(
+    chain_pitch_mm: float,
+    roller_diameter_mm: float,
+    teeth: int,
+    thickness_mm: float,
+    bore_diameter_mm: float = 0.0,
+    hub_diameter_mm: float = 0.0,
+    hub_length_mm: float = 0.0,
+    keyway: bool = False,
+    keyway_width_mm: float | None = None,
+    keyway_depth_mm: float | None = None,
+    seat_samples: int = 8,
+    build_strategy: str = "circular_pattern",
+    plane_name: str = "XY Plane",
+    create_new_part: bool = False,
+    output_path: str | None = None,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Generate a headless native Inventor roller chain sprocket (.ipt) with optional hub/bore/keyway."""
+    ws_root = default_workspace_root()
+    try:
+        spec = SprocketSpec(
+            chain_pitch_mm=chain_pitch_mm,
+            roller_diameter_mm=roller_diameter_mm,
+            teeth=teeth,
+            thickness_mm=thickness_mm,
+            bore_diameter_mm=bore_diameter_mm,
+            hub_diameter_mm=hub_diameter_mm,
+            hub_length_mm=hub_length_mm,
+            keyway=keyway,
+            keyway_width_mm=keyway_width_mm,
+            keyway_depth_mm=keyway_depth_mm,
+            seat_samples=seat_samples,
+            build_strategy=build_strategy,
+        )
+        if dry_run:
+            return create_roller_sprocket(None, spec, plane_name=plane_name, dry_run=True, workspace_root=ws_root)
+        app = connect_inventor(allow_launch=False)
+        return create_roller_sprocket(
+            app,
+            spec,
+            plane_name=plane_name,
+            create_new_part=create_new_part,
+            output_path=output_path,
+            dry_run=False,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_import_mesh_reference(
+    mesh_path: str,
+    output_ipt: str | None = None,
+    units: str = "mm",
+    model_type: str = "graphics",
+    import_strategy: str = "auto",
+    reference_model: bool = False,
+    create_reference_datums: bool = False,
+    review_dir: str | None = None,
+    overwrite: bool = True,
+) -> dict[str, Any]:
+    """Import an external .stl/.obj/.3mf mesh reference into Inventor with inspection and optional .ipt save."""
+    ws_root = default_workspace_root()
+    try:
+        app = connect_inventor(allow_launch=False)
+        return import_mesh_reference_file(
+            mesh_path,
+            output_ipt=output_ipt,
+            app=app,
+            units=units,
+            model_type=model_type,
+            import_strategy=import_strategy,
+            reference_model=reference_model,
+            create_reference_datums=create_reference_datums,
+            review_dir=review_dir,
+            overwrite=overwrite,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_inspect_mesh_reference() -> dict[str, Any]:
+    """Read-only inspection of imported meshes, bodies, facet counts, and mm bounding box on the active document."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = getattr(app, "ActiveDocument", None)
+        return inspect_mesh_reference_doc(doc)
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_inspect_motion_constraints() -> dict[str, Any]:
+    """Read-only inspection of drivable assembly constraints, limits, DriveSettings, and Dynamic Simulation status."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        return inspect_motion_constraints_doc(app)
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_run_kinematic_motion(
+    constraint_name: str | None = None,
+    parameter_name: str | None = None,
+    shaft_component: str | None = None,
+    rotor_component: str | None = None,
+    start_value: float | None = None,
+    end_value: float | None = None,
+    step_size: float | None = None,
+    step_count: int | None = None,
+    units: str = "auto",
+    rpm: float | None = None,
+    duration_seconds: float | None = None,
+    reverse: bool = False,
+    tracked_occurrences: list[str] | None = None,
+    check_interference: bool = False,
+    stop_on_interference: bool = False,
+    update_drive_settings: bool = False,
+    restore_initial: bool = True,
+    capture_keyframes: bool = False,
+    keyframe_dir: str | None = None,
+    keyframe_every: int = 1,
+    view_orientation: str = "iso_top_right",
+    image_width: int = 1280,
+    image_height: int = 960,
+    export_trace_json: str | None = None,
+    export_trace_csv: str | None = None,
+) -> dict[str, Any]:
+    """Execute a deterministic stepped kinematic motion study on the active assembly."""
+    ws_root = default_workspace_root()
+    try:
+        app = connect_inventor(allow_launch=False)
+        return run_kinematic_motion_study(
+            app,
+            constraint_name=constraint_name,
+            parameter_name=parameter_name,
+            shaft_component=shaft_component,
+            rotor_component=rotor_component,
+            start_value=start_value,
+            end_value=end_value,
+            step_size=step_size,
+            step_count=step_count,
+            units=units,
+            rpm=rpm,
+            duration_seconds=duration_seconds,
+            reverse=reverse,
+            tracked_occurrences=tracked_occurrences,
+            check_interference=check_interference,
+            stop_on_interference=stop_on_interference,
+            update_drive_settings=update_drive_settings,
+            restore_initial=restore_initial,
+            capture_keyframes=capture_keyframes,
+            keyframe_dir=keyframe_dir,
+            keyframe_every=keyframe_every,
+            view_orientation=view_orientation,
+            image_width=image_width,
+            image_height=image_height,
+            export_trace_json=export_trace_json,
+            export_trace_csv=export_trace_csv,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_validate_motion_study(
+    study_result: dict[str, Any] | None = None,
+    target_name: str | None = None,
+    minimum_steps: int = 2,
+    require_zero_interference: bool = False,
+    require_restored: bool = True,
+) -> dict[str, Any]:
+    """Validate active assembly motion readiness or a completed kinematic sweep result against delivery gates."""
+    try:
+        if study_result is not None:
+            validation = validate_motion_study_summary(
+                study_result,
+                target_name=target_name,
+                minimum_steps=minimum_steps,
+                require_zero_interference=require_zero_interference,
+                require_restored=require_restored,
+            )
+            return {"ok": validation["ok"], "summary": study_result, "validation": validation}
+        app = connect_inventor(allow_launch=False)
+        return validate_motion_study_doc(
+            app,
+            target_name=target_name,
+            minimum_steps=minimum_steps,
+            require_zero_interference=require_zero_interference,
+            require_restored=require_restored,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+# ---------------------------------------------------------------------------
 # Registry Construction
 # ---------------------------------------------------------------------------
 
@@ -7920,6 +8345,314 @@ def build_registry() -> ToolRegistry:
             min_major=25,
             effect="write",
             handler=inv_copy_gdt_annotations,
+        )
+    )
+
+    # Phase 3B-2 Standard Mechanical Parts, Mesh Reference Import & Kinematic Motion Study Tools
+    reg.register(
+        ToolEntry(
+            name="inv_calculate_standard_part",
+            category="standard_parts",
+            summary="Pure-function geometry & STV calculation for spur gears, helical springs, and roller sprockets.",
+            description=(
+                "1:1 parity with standard_parts_geometry.py: computes analytical dimensions, undercut/bounds checks, "
+                "center distance, spring rate/solid height, and read-only STV keyway/span lookups without touching COM."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["part_type", "parameters"],
+                "properties": {
+                    "part_type": {"type": "string", "enum": ["spur_gear", "helical_spring", "roller_sprocket"]},
+                    "parameters": {"type": "object"},
+                    "mate_teeth": {"type": ["integer", "null"], "minimum": 6, "maximum": 300},
+                    "mate_profile_shift": {"type": "number", "default": 0.0},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("standard_parts", "gear", "spring", "sprocket", "calculate", "involute", "center_distance"),
+            min_major=25,
+            effect="read",
+            handler=inv_calculate_standard_part,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_create_spur_gear",
+            category="standard_parts",
+            summary="Generate a headless native Inventor involute spur gear (.ipt) with optional hub/bore/keyway.",
+            description=(
+                "1:1 parity with sw_gear.py: creates a parametric external involute spur gear via PlanarSketch "
+                "(SketchSplines/SketchArcs/SketchLines), ExtrudeFeatures, and CircularPatternFeatures (mm -> cm, "
+                "deg -> rad), with optional hub, bore, and read-only STV parallel keyway (dry_run=true previews only)."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["module_mm", "teeth", "face_width_mm"],
+                "properties": {
+                    "module_mm": {"type": "number", "exclusiveMinimum": 0},
+                    "teeth": {"type": "integer", "minimum": 6, "maximum": 300},
+                    "face_width_mm": {"type": "number", "exclusiveMinimum": 0},
+                    "pressure_angle_deg": {"type": "number", "minimum": 10.0, "maximum": 35.0, "default": 20.0},
+                    "bore_diameter_mm": {"type": "number", "minimum": 0.0, "default": 0.0},
+                    "profile_shift_coeff": {"type": "number", "default": 0.0},
+                    "addendum_coeff": {"type": "number", "exclusiveMinimum": 0, "default": 1.0},
+                    "dedendum_coeff": {"type": "number", "exclusiveMinimum": 0, "default": 1.25},
+                    "hub_diameter_mm": {"type": "number", "minimum": 0.0, "default": 0.0},
+                    "hub_length_mm": {"type": "number", "minimum": 0.0, "default": 0.0},
+                    "keyway": {"type": "boolean", "default": False},
+                    "keyway_width_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "keyway_depth_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "involute_segments": {"type": "integer", "minimum": 4, "maximum": 64, "default": 12},
+                    "tip_arc_segments": {"type": "integer", "minimum": 2, "maximum": 32, "default": 4},
+                    "root_arc_segments": {"type": "integer", "minimum": 2, "maximum": 32, "default": 5},
+                    "build_strategy": {"type": "string", "enum": ["circular_pattern", "full_profile"], "default": "circular_pattern"},
+                    "plane_name": {"type": "string", "default": "XY Plane"},
+                    "create_new_part": {"type": "boolean", "default": False},
+                    "output_path": {"type": ["string", "null"]},
+                    "dry_run": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("standard_parts", "spur_gear", "gear", "involute", "circular_pattern", "keyway", "ipt"),
+            min_major=25,
+            effect="write",
+            handler=inv_create_spur_gear,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_create_helical_spring",
+            category="standard_parts",
+            summary="Generate a headless native Inventor helical spring (.ipt) via CoilFeatures with spring calculations.",
+            description=(
+                "1:1 parity with sw_spring.py: builds a parametric helical compression/extension/torsion coil via "
+                "native CoilFeatures (PlanarSketch wire circle + coplanar axis, mm -> cm, deg -> rad), reading back "
+                "CoilExtent, volume, bounding box, solid height, Wahl factor, and spring rate (dry_run=true previews only)."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["wire_diameter_mm"],
+                "properties": {
+                    "wire_diameter_mm": {"type": "number", "exclusiveMinimum": 0},
+                    "mean_diameter_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "outer_diameter_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "free_length_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "helix_height_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "total_coils": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "turns": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "end_type": {"type": "string", "enum": ["open", "closed", "closed_ground"], "default": "open"},
+                    "spring_type": {"type": "string", "enum": ["compression", "extension", "torsion"], "default": "compression"},
+                    "clockwise": {"type": "boolean", "default": False},
+                    "coil_mode": {
+                        "type": "string",
+                        "enum": ["revolution_and_height", "pitch_and_height", "pitch_and_revolution"],
+                        "default": "revolution_and_height",
+                    },
+                    "shear_modulus_mpa": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "flat_transition_angle_deg": {"type": "number", "minimum": 0.0, "maximum": 360.0, "default": 90.0},
+                    "flat_end_angle_deg": {"type": "number", "minimum": 0.0, "maximum": 360.0, "default": 270.0},
+                    "plane_name": {"type": "string", "default": "XZ Plane"},
+                    "create_new_part": {"type": "boolean", "default": False},
+                    "output_path": {"type": ["string", "null"]},
+                    "dry_run": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("standard_parts", "helical_spring", "spring", "coil", "coil_feature", "compression", "ipt"),
+            min_major=25,
+            effect="write",
+            handler=inv_create_helical_spring,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_create_roller_sprocket",
+            category="standard_parts",
+            summary="Generate a headless native Inventor roller chain sprocket (.ipt) with optional hub/bore/keyway.",
+            description=(
+                "1:1 parity with sw_sprocket.py: creates a parametric ANSI/ISO roller chain sprocket with roller-seat "
+                "pocket cuts and CircularPatternFeatures (mm -> cm, deg -> rad), optional hub/bore/STV keyway, and "
+                "pitch/outside/root diameter calculations (dry_run=true previews only)."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["chain_pitch_mm", "roller_diameter_mm", "teeth", "thickness_mm"],
+                "properties": {
+                    "chain_pitch_mm": {"type": "number", "exclusiveMinimum": 0},
+                    "roller_diameter_mm": {"type": "number", "exclusiveMinimum": 0},
+                    "teeth": {"type": "integer", "minimum": 6, "maximum": 300},
+                    "thickness_mm": {"type": "number", "exclusiveMinimum": 0},
+                    "bore_diameter_mm": {"type": "number", "minimum": 0.0, "default": 0.0},
+                    "hub_diameter_mm": {"type": "number", "minimum": 0.0, "default": 0.0},
+                    "hub_length_mm": {"type": "number", "minimum": 0.0, "default": 0.0},
+                    "keyway": {"type": "boolean", "default": False},
+                    "keyway_width_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "keyway_depth_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "seat_samples": {"type": "integer", "minimum": 3, "maximum": 64, "default": 8},
+                    "build_strategy": {"type": "string", "enum": ["circular_pattern", "full_profile"], "default": "circular_pattern"},
+                    "plane_name": {"type": "string", "default": "XY Plane"},
+                    "create_new_part": {"type": "boolean", "default": False},
+                    "output_path": {"type": ["string", "null"]},
+                    "dry_run": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("standard_parts", "sprocket", "chain", "roller_chain", "circular_pattern", "keyway", "ipt"),
+            min_major=25,
+            effect="write",
+            handler=inv_create_roller_sprocket,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_import_mesh_reference",
+            category="mesh_reference",
+            summary="Import an external .stl/.obj/.3mf mesh reference into Inventor with mm bbox, datums & optional .ipt save.",
+            description=(
+                "1:1 parity with sw_import_mesh_reference.py: headlessly imports .stl/.obj/.3mf via STL/OBJ Import "
+                "Translator Add-ins, ImportedComponents, or MeshFeatureSets with unit scaling (mm default), extracts "
+                "mm bounding box and facet/body counts, optionally creates reference datums, saves .ipt, and runs review."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["mesh_path"],
+                "properties": {
+                    "mesh_path": {"type": "string", "minLength": 1},
+                    "output_ipt": {"type": ["string", "null"]},
+                    "units": {"type": "string", "enum": ["mm", "cm", "m", "in", "ft", "um", "source"], "default": "mm"},
+                    "model_type": {"type": "string", "enum": ["graphics", "mesh", "surface", "solid"], "default": "graphics"},
+                    "import_strategy": {
+                        "type": "string",
+                        "enum": ["auto", "translator", "imported_component", "mesh_feature_set"],
+                        "default": "auto",
+                    },
+                    "reference_model": {"type": "boolean", "default": False},
+                    "create_reference_datums": {"type": "boolean", "default": False},
+                    "review_dir": {"type": ["string", "null"]},
+                    "overwrite": {"type": "boolean", "default": True},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("mesh", "stl", "obj", "3mf", "import", "reference", "reverse_engineering", "datum"),
+            min_major=25,
+            effect="write",
+            handler=inv_import_mesh_reference,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_inspect_mesh_reference",
+            category="mesh_reference",
+            summary="Read-only inspection of imported meshes (MeshFeatureSets, ImportedComponents, mm bbox & facets).",
+            description=(
+                "Inspects MeshFeatureSets, MeshFeatures, ImportedComponents, and SurfaceBodies on the active document, "
+                "returning combined bounding box (min/max/size/center in mm) and facet/vertex/body counts."
+            ),
+            input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+            keywords=("mesh", "inspect", "bounding_box", "facets", "mesh_feature", "reference"),
+            min_major=25,
+            effect="read",
+            handler=inv_inspect_mesh_reference,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_inspect_motion_constraints",
+            category="motion",
+            summary="Read-only inspection of drivable assembly constraints, limits, DriveSettings, and Dynamic Simulation status.",
+            description=(
+                "1:1 parity with solidworks_inspect_motion_studies: inspects drivable assembly constraints "
+                "(Mate/Flush/Angle/Insert/Tangent), ConstraintLimits (mm/deg), DriveSettings, PositionalRepresentations, "
+                "and Inventor 2021 Dynamic Simulation add-in availability."
+            ),
+            input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+            keywords=("motion", "kinematic", "constraints", "drive", "limits", "dynamic_simulation", "inspect"),
+            min_major=25,
+            effect="read",
+            handler=inv_inspect_motion_constraints,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_run_kinematic_motion",
+            category="motion",
+            summary="Run a deterministic stepped kinematic motion sweep with transforms, interference & trace export.",
+            description=(
+                "1:1 parity with sw_motion.py: drives an assembly constraint or parameter across [start, end, step] "
+                "(or rotary rpm + duration_seconds), converting mm -> cm / deg -> rad, recording 4x4 occurrence "
+                "transforms (mm/deg), optional per-step AnalyzeInterference, optional keyframe PNGs & JSON/CSV traces "
+                "inside CAD-Workspace\\Inventor, and guaranteeing initial-state restoration."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "constraint_name": {"type": ["string", "null"]},
+                    "parameter_name": {"type": ["string", "null"]},
+                    "shaft_component": {"type": ["string", "null"]},
+                    "rotor_component": {"type": ["string", "null"]},
+                    "start_value": {"type": ["number", "null"]},
+                    "end_value": {"type": ["number", "null"]},
+                    "step_size": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "step_count": {"type": ["integer", "null"], "minimum": 1, "maximum": 499},
+                    "units": {"type": "string", "enum": ["auto", "mm", "deg"], "default": "auto"},
+                    "rpm": {"type": ["number", "null"]},
+                    "duration_seconds": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "reverse": {"type": "boolean", "default": False},
+                    "tracked_occurrences": {"type": ["array", "null"], "items": {"type": "string"}},
+                    "check_interference": {"type": "boolean", "default": False},
+                    "stop_on_interference": {"type": "boolean", "default": False},
+                    "update_drive_settings": {"type": "boolean", "default": False},
+                    "restore_initial": {"type": "boolean", "default": True},
+                    "capture_keyframes": {"type": "boolean", "default": False},
+                    "keyframe_dir": {"type": ["string", "null"]},
+                    "keyframe_every": {"type": "integer", "minimum": 1, "default": 1},
+                    "view_orientation": {"type": "string", "default": "iso_top_right"},
+                    "image_width": {"type": "integer", "minimum": 160, "maximum": 4096, "default": 1280},
+                    "image_height": {"type": "integer", "minimum": 120, "maximum": 4096, "default": 960},
+                    "export_trace_json": {"type": ["string", "null"]},
+                    "export_trace_csv": {"type": ["string", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("motion", "kinematic", "sweep", "drive", "rotary", "interference", "collision", "trace", "keyframe"),
+            min_major=25,
+            effect="write",
+            handler=inv_run_kinematic_motion,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_validate_motion_study",
+            category="motion",
+            summary="Validate active assembly motion readiness or completed kinematic motion sweep evidence.",
+            description=(
+                "1:1 parity with solidworks_validate_motion_study: enforces drivable target, step count, rebuild "
+                "health, optional zero-interference gate, and initial-state restoration, while explicitly reporting "
+                "Inventor 2021 Dynamic Simulation UI-only physics limitations."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "study_result": {"type": ["object", "null"]},
+                    "target_name": {"type": ["string", "null"]},
+                    "minimum_steps": {"type": "integer", "minimum": 1, "default": 2},
+                    "require_zero_interference": {"type": "boolean", "default": False},
+                    "require_restored": {"type": "boolean", "default": True},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("motion", "validate", "gate", "audit", "kinematic", "interference", "delivery"),
+            min_major=25,
+            effect="read",
+            handler=inv_validate_motion_study,
         )
     )
 

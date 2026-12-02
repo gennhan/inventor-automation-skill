@@ -118,13 +118,13 @@ Or via MCP discovery (`inv_call_tool`):
 
 ## 5. Core Workflows & Module Map
 
-### Implemented Modules (Phase 0 + Phase 1A + Complete Phase 1B)
+### Implemented Modules (100% Phase 0–3B Functional Parity — 118 MCP Tools)
 
 | Engineering Task | Script / Module | MCP Tool / Reference |
 | :--- | :--- | :--- |
 | Environment & COM health diagnostics | `scripts/inv_doctor.py` | `inv_doctor` |
 | Version & `Major 25-31` capability gating | `scripts/inv_capability_probe.py` | `inv_capability_probe`, `references/inventor-api-matrix.md` |
-| COM attach, `mm_to_cm`, 1-based helpers, guards | `scripts/inv_connect.py`, `scripts/inv_enums.py` | `inv_connect_status`, `inv_list_documents`, `inv_get_active_document_info` |
+| COM attach, `mm_to_cm`, 1-based helpers, guards | `scripts/inv_connect.py`, `scripts/inv_enums.py` | `inv_connect_status`, `inv_list_documents`, `inv_get_active_document_info`, `inv_open_document` |
 | Managed session & Origin WorkPlanes/WorkAxes | `scripts/inv_session.py` | `inv_session_snapshot` |
 | B-Rep topology & semantic entity reference | `scripts/inv_entity_reference.py` | `inv_inspect_entities` |
 | Programmatic B-Rep edge/face selection preview | `scripts/inv_edge_select.py` | `inv_select_edges_preview`, `inv_select_faces_preview` |
@@ -132,26 +132,31 @@ Or via MCP discovery (`inv_call_tool`):
 | 3D Part modeling, WorkPlanes, sketches, features | `scripts/inv_part.py` | `inv_new_document`, `inv_create_basic_part`, `inv_create_work_plane`, `inv_sketch_and_extrude`, `inv_revolve`, `inv_fillet`, `inv_chamfer`, `inv_shell`, `inv_list_features`, `inv_set_feature_suppressed`, `inv_delete_feature` |
 | ISO Metric holes, tapped holes & straight slots | `scripts/inv_hole_features.py` | `inv_create_hole_feature` |
 | Rectangular/circular patterns & feature mirror | `scripts/inv_pattern.py` | `inv_pattern`, `inv_mirror_feature` |
-| B-Rep metrology, mass, holes, distance & interference | `scripts/inv_measure.py` | `inv_measure_part`, `inv_bounding_box`, `inv_mass_properties`, `inv_inspect_holes`, `inv_measure_distance`, `inv_interference_check` |
-| iProperties (TCVN title block), parameters & configs | `scripts/inv_document_data.py` | `inv_get_properties`, `inv_set_properties`, `inv_delete_property`, `inv_list_parameters`, `inv_set_parameter`, `inv_delete_parameter`, `inv_list_configurations`, `inv_manage_configuration` |
+| Standard parts (spur gear, helical spring, sprocket) | `scripts/inv_standard_parts.py` | `inv_calculate_standard_part`, `inv_create_spur_gear`, `inv_create_helical_spring`, `inv_create_roller_sprocket` |
+| Mesh reference import (`.stl`/`.obj`/`.3mf`) & datums | `scripts/inv_import_mesh_reference.py` | `inv_import_mesh_reference`, `inv_inspect_mesh_reference` |
+| B-Rep metrology, mass, holes, distance, section & interference | `scripts/inv_measure.py` | `inv_measure_part`, `inv_bounding_box`, `inv_mass_properties`, `inv_inspect_holes`, `inv_measure_distance`, `inv_interference_check`, `inv_measure_section_properties` |
+| iProperties (TCVN title block), parameters, browser names & configs | `scripts/inv_document_data.py` | `inv_get_properties`, `inv_set_properties`, `inv_delete_property`, `inv_list_parameters`, `inv_set_parameter`, `inv_delete_parameter`, `inv_list_configurations`, `inv_manage_configuration`, `inv_sync_browser_names` |
 | Engineering material & custom RGB appearance | `scripts/inv_appearance.py` | `inv_set_material`, `inv_set_appearance`, `inv_get_appearance` |
 | Safe native save & Translator Add-in export (STEP/STL/IGES/SAT/OBJ/PDF/DXF) | `scripts/inv_export.py` | `inv_save_document`, `inv_export_model`, `inv_export_step`, `inv_export_stl`, `inv_batch_export_files` |
 | Full model health audit, multi-angle PNG pack & `inventor_brep` report | `scripts/inv_review.py` | `inv_review_model`, `inv_capture_review_views`, `inv_capture_view_png` |
 | Declarative idempotent spec-driven 3D `.ipt` builder | `scripts/inv_build_from_spec.py`, `scripts/design_spec.py` | `inv_validate_design_spec`, `inv_build_from_spec` |
+| Automated TCVN 2D drawings (`TTCN-Arial - Inventor 2021.idw`, First-Angle) | `scripts/inv_drawing_spec.py`, `scripts/inv_drawing.py` | `inv_validate_drawing_spec`, `inv_create_drawing`, `inv_add_drawing_view`, `inv_add_section_view`, `inv_add_detail_view`, `inv_add_drawing_annotations`, `inv_add_technical_requirements`, `inv_sync_sheet_names`, `inv_export_drawing_pdf`, `inv_generate_drawing_from_spec` |
+| GD&T annotations, style options & sheet/file copy | `scripts/inv_gdt_annotation.py` | `inv_add_datum_identifier`, `inv_add_feature_control_frame`, `inv_add_surface_texture_symbol`, `inv_add_leader_note`, `inv_apply_gdt_annotations`, `inv_get_gdt_style_options`, `inv_configure_gdt_style_options`, `inv_copy_gdt_annotations` |
+| STV-backed 3D/2D tolerance & fit extraction | `scripts/inv_tolerance_extract.py` | `inv_extract_tolerances` |
+| TCVN Parts List (`MODIFY_BK`), Balloons, release package & C10 2D QA | `scripts/inv_drawing_package.py`, `scripts/inv_drawing_review.py` | `inv_format_parts_list_tcvn`, `inv_add_parts_list`, `inv_add_balloons`, `inv_build_drawing_package`, `inv_review_drawing` |
+| Assemblies, proxy constraints, BOM & kinematic motion sweep | `scripts/inv_assembly.py`, `scripts/inv_motion.py` | `inv_create_assembly`, `inv_add_component`, `inv_list_components`, `inv_manage_component`, `inv_add_constraint`, `inv_inspect_constraints`, `inv_extract_assembly_bom`, `inv_inspect_motion_constraints`, `inv_run_kinematic_motion`, `inv_validate_motion_study` |
+| Sheet Metal rules, faces/flanges/cuts & `FlatPattern` DXF | `scripts/inv_sheet_metal.py` | `inv_create_sheet_metal`, `inv_configure_sheet_metal_rule`, `inv_add_sheet_metal_face`, `inv_add_sheet_metal_flange`, `inv_add_sheet_metal_cut`, `inv_generate_flat_pattern`, `inv_export_flat_pattern_dxf`, `inv_inspect_sheet_metal` |
+| Delivery Pack & Go, release packages, BOM CSV & reference-safe rename | `scripts/inv_delivery.py`, `scripts/inv_file_rename.py` | `inv_pack_and_go`, `inv_export_assembly_bom`, `inv_build_release_package`, `inv_replace_bom_view`, `inv_plan_file_rename`, `inv_rename_copy_parts`, `inv_rename_copy_assembly` |
+| Weldment assemblies, parametric structural frames & cut-lists | `scripts/inv_weldment.py` | `inv_create_weldment`, `inv_add_structural_member`, `inv_extract_cut_list`, `inv_inspect_weldment` |
 | DFM manufacturability risk review | `scripts/dfm_review.py`, `scripts/dfm_profiles.py` | `inv_dfm_review` |
 | Design Rule Check (DRC) & industry rule packs | `scripts/design_rule_check.py`, `scripts/design_rule_profiles.py`, `scripts/fastener_audit.py` | `inv_design_rule_check`, `profiles/drc/*.json` |
 | Traceable Design Audit (waivers, diff, risk, regression) | `scripts/design_audit.py` | `inv_design_audit` |
 | Lead-screw / belt motor torque & inertia sizing | `scripts/drive_sizing.py` | `inv_drive_sizing` |
 | Execution core, verification & Inventor COM recovery | `scripts/core/` (`state`, `verification`, `recovery`, `execution`, `capability`, `trace`) | Deterministic error classification (`MK_E_UNAVAILABLE`, `CoInitialize`, `Transaction` abort, etc.) |
 | Governed MCP server, policy, approval & opaque artifacts | `mcp-server/` (`server`, `discovery`, `gate`, `policy`, `approval`, `document_identity`, `artifact_access`) | `inv_search_tools`, `inv_describe_tool`, `inv_call_tool`, `inv_read_artifact` |
-| TCVN / ISO mechanical drafting standards | `standards/scripts/*.py` | `references/tcvn_mechanical.md`, `standards/SKILL.md` |
-| SolidWorks-to-Inventor port roadmap | - | `references/clone_port_map.md` |
+| TCVN / ISO mechanical drafting standards (`STV v1.1.0`) | `standards/scripts/*.py` | `references/tcvn_mechanical.md`, `standards/SKILL.md` |
+| SolidWorks-to-Inventor 100% parity audit map | - | `references/clone_port_map.md` |
 | Static skill integrity & English-only check | `scripts/validate_skill.py` | CI / pre-commit check |
-
-### Planned CAD-Specific Modules (Phases 2 and 3)
-See `references/clone_port_map.md` for the exact port map (Phase 1B is **100% completed**):
-- **Phase 2:** `inv_drawing_spec.py`, `inv_drawing.py`, `inv_drawing_package.py`, `inv_drawing_review.py`, `inv_gdt_annotation.py`, `inv_tolerance_extract.py`.
-- **Phase 3:** `inv_assembly.py`, `inv_sheet_metal.py`, `inv_weldment.py`, `inv_delivery.py`, `inv_file_rename.py`, `inv_standard_parts.py`.
 
 ---
 

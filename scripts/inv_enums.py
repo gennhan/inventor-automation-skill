@@ -1338,6 +1338,130 @@ class FeatureControlFrameAdditionalSymbolsEnum(IntEnum):
     kRangeOfSizes = 107048
 
 
+class HelixEndTypeEnum(IntEnum):
+    """Autodesk Inventor HelixEndTypeEnum values for helical coils (TypeLib verified)."""
+
+    kNaturalEndType = 115969
+    kFlatEndType = 115970
+
+
+class ImportUnitsTypeEnum(IntEnum):
+    """Autodesk Inventor ImportUnitsTypeEnum values for ImportedGenericComponentDefinition (TypeLib verified)."""
+
+    kSourceUnitsType = 110081
+    kInchUnitsType = 110082
+    kFootUnitsType = 110083
+    kCentimeterUnitsType = 110084
+    kMillimeterUnitsType = 110085
+    kMeterUnitsType = 110086
+    kMicronUnitsType = 110087
+
+
+class ImportedAssemblyOrganizationTypeEnum(IntEnum):
+    """Autodesk Inventor ImportedAssemblyOrganizationTypeEnum values (TypeLib verified)."""
+
+    kImportedAsAssembly = 108545
+    kImportedAsMultibodyPart = 108546
+    kImportedAsCompositeFeaturePart = 108547
+
+
+class ImportedSurfaceOrganizationTypeEnum(IntEnum):
+    """Autodesk Inventor ImportedSurfaceOrganizationTypeEnum values (TypeLib verified)."""
+
+    kImportedAsSurfaceBodies = 108801
+    kImportedAsCompositeFeatures = 108802
+    kImportedAsSingleCompositeFeature = 108803
+    kImportedAsStitchedComposites = 108804
+
+
+class ImportedModelGeometryTypeEnum(IntEnum):
+    """Autodesk Inventor ImportedModelGeometryTypeEnum bitmask values (TypeLib verified)."""
+
+    kSolidsModelGeometryType = 1
+    kSurfacesModelGeometryType = 2
+    kMeshesModelGeometryType = 4
+    kWiresModelGeometryType = 8
+
+
+class ImportedWorkGeometryTypeEnum(IntEnum):
+    """Autodesk Inventor ImportedWorkGeometryTypeEnum bitmask values (TypeLib verified)."""
+
+    kWorkPlanesWorkGeometryType = 1
+    kWorkPointsWorkGeometryType = 2
+    kWorkAxesWorkGeometryType = 4
+
+
+class ImportedModelEntityStatusEnum(IntEnum):
+    """Autodesk Inventor ImportedModelEntityStatusEnum values (TypeLib verified)."""
+
+    kIncludedStatus = 109569
+    kExcludedStatus = 109570
+    kImportedAsIndividualSurfacesStatus = 109571
+
+
+class MeshFeaturesVisibilityEnum(IntEnum):
+    """Autodesk Inventor MeshFeaturesVisibilityEnum values (TypeLib verified)."""
+
+    kAllMeshFeaturesVisible = 111105
+    kNoMeshFeaturesVisible = 111106
+    kSomeMeshFeaturesVisible = 111107
+
+
+class MeshEdgesVisibilityEnum(IntEnum):
+    """Autodesk Inventor MeshEdgesVisibilityEnum values (TypeLib verified)."""
+
+    kAllMeshEdgesVisible = 111361
+    kNoMeshEdgesVisible = 111362
+    kSomeMeshEdgesVisible = 111363
+
+
+class MeshFeaturesSuppressionEnum(IntEnum):
+    """Autodesk Inventor MeshFeaturesSuppressionEnum values (TypeLib verified)."""
+
+    kAllMeshFeaturesSuppressed = 111617
+    kNoMeshFeaturesSuppressed = 111618
+    kSomeMeshFeaturesSuppressed = 111619
+
+
+class DriveTypeEnum(IntEnum):
+    """Autodesk Inventor DriveTypeEnum values for AssemblyConstraint.DriveSettings (TypeLib verified)."""
+
+    kDriveAngleType = 100865
+    kDriveLinearPositionType = 100866
+    kDriveOffsetType = 100867
+    kDriveAngularPositionType = 100868
+
+
+class IncrementTypeEnum(IntEnum):
+    """Autodesk Inventor IncrementTypeEnum values for DriveSettings.SetIncrement (TypeLib verified)."""
+
+    kAmountOfValueIncrement = 102913
+    kNumberOfStepsIncrement = 102914
+
+
+class ConstraintIncrementTypeEnum(IntEnum):
+    """Autodesk Inventor ConstraintIncrementTypeEnum values (TypeLib verified)."""
+
+    kIncrementAsAmountOfValue = 94465
+    kIncrementAsNumberOfSteps = 94466
+
+
+class DSDOFImposedMotionTypeEnum(IntEnum):
+    """Autodesk Inventor DSDOFImposedMotionTypeEnum values for Dynamic Simulation DOFs (TypeLib verified)."""
+
+    kPositionImposeMotion = 96513
+    kVelocityImposeMotion = 96514
+    kAccelerationImposeMotion = 96515
+    kNoImposeMotion = 96516
+
+
+class DSDegreeOfFreedomTypeEnum(IntEnum):
+    """Autodesk Inventor DSDegreeOfFreedomTypeEnum values for Dynamic Simulation DOFs (TypeLib verified)."""
+
+    kRotationDegreeOfFreedomType = 98049
+    kTranslationDegreeOfFreedomType = 98050
+
+
 class ObjectTypeEnum(IntEnum):
     """Verified subset of Autodesk Inventor ObjectTypeEnum values for B-Rep, Sketch & Part Features."""
 
@@ -1575,6 +1699,32 @@ class ObjectTypeEnum(IntEnum):
     kLeaderStyleObject = 117480448
     kFeatureControlFrameStyleObject = 117481472
 
+    # Coil features, Mesh references, Imported components & Kinematic motion (Phase 3B-2, TypeLib verified)
+    kCoilFeatureObject = 83910144
+    kCoilFeaturesObject = 83910400
+    kPitchAndRevolutionCoilExtentObject = 83931392
+    kRevolutionAndHeightCoilExtentObject = 83931648
+    kPitchAndHeightCoilExtentObject = 83931904
+    kSpiralCoilExtentObject = 83932160
+    kImportedComponentObject = 84046592
+    kImportedComponentsObject = 84046848
+    kImportedComponentDefinitionObject = 84047104
+    kImportedGenericComponentDefinitionObject = 84047872
+    kImportedGenericComponentObject = 84049664
+    kMeshFeatureObject = 84052480
+    kMeshFeatureSetObject = 84052736
+    kMeshFeatureSetsObject = 84052992
+    kMeshFeatureEntityObject = 84053248
+    kMeshFeatureEntitiesEnumeratorObject = 84053504
+    kPositionalRepresentationsObject = 100678656
+    kPositionalRepresentationObject = 100678912
+    kConstraintLimitsObject = 100699904
+    kDriveConstraintSettingsObject = 100700160
+    kDynamicSimulationObject = 100700416
+    kSimulationManagerObject = 100701440
+    kDynamicSimulationsObject = 100701696
+    kDriveSettingsObject = 100706816
+
 
 # Top-level aliases for convenient direct imports
 PartFeatureExtentEnum = ExtentTypeEnum
@@ -1633,17 +1783,38 @@ PARASOLID_TEXT_TRANSLATOR_CLSID = "{8F9D3571-3CB8-42F7-8AFF-2DB2779C8465}"
 PARASOLID_BINARY_TRANSLATOR_CLSID = "{A8F8F8E5-BBAB-4F74-8B1B-AC011251F8AC}"
 JT_TRANSLATOR_CLSID = "{16625A0E-F58C-4488-A969-E7EC4F99CACD}"
 
+# Verified Autodesk Inventor Import Translator & Simulation/Studio Add-in CLSIDs
+# (Verified directly against installed Inventor 2021 *.addin manifests)
+STL_IMPORT_TRANSLATOR_CLSID = "{81CA7D27-2DBE-4058-8188-9136F85FC859}"
+OBJ_IMPORT_TRANSLATOR_CLSID = "{C420F7E4-98FD-4A57-BC1E-04D1D683EFDF}"
+DYNAMIC_SIMULATION_ADDIN_CLSID = "{24307C2D-2E7F-486F-94A0-0B45E11CB3F6}"
+INVENTOR_STUDIO_ADDIN_CLSID = "{F3D38928-74D1-4814-8C24-A74CE8F3B2E3}"
+DESIGN_ACCELERATOR_ADDIN_CLSID = "{BB8FE430-83BF-418D-8DF9-9B323D3DB9B9}"
+
 CORE_TRANSLATOR_CLSIDS: dict[str, str] = {
     "STEP": STEP_TRANSLATOR_CLSID,
     "PDF": PDF_TRANSLATOR_CLSID,
 }
 
+IMPORT_TRANSLATOR_CLSIDS: dict[str, str] = {
+    "STL": STL_IMPORT_TRANSLATOR_CLSID,
+    "OBJ": OBJ_IMPORT_TRANSLATOR_CLSID,
+}
+
+SIMULATION_ADDIN_CLSIDS: dict[str, str] = {
+    "DYNAMIC_SIMULATION": DYNAMIC_SIMULATION_ADDIN_CLSID,
+    "INVENTOR_STUDIO": INVENTOR_STUDIO_ADDIN_CLSID,
+    "DESIGN_ACCELERATOR": DESIGN_ACCELERATOR_ADDIN_CLSID,
+}
+
 TRANSLATOR_CLSIDS: dict[str, str] = {
     "STEP": STEP_TRANSLATOR_CLSID,
     "STL": STL_TRANSLATOR_CLSID,
+    "STL_IMPORT": STL_IMPORT_TRANSLATOR_CLSID,
     "IGES": IGES_TRANSLATOR_CLSID,
     "SAT": SAT_TRANSLATOR_CLSID,
     "OBJ": OBJ_TRANSLATOR_CLSID,
+    "OBJ_IMPORT": OBJ_IMPORT_TRANSLATOR_CLSID,
     "PDF": PDF_TRANSLATOR_CLSID,
     "DWG": DWG_TRANSLATOR_CLSID,
     "DXF": DXF_TRANSLATOR_CLSID,
@@ -1909,6 +2080,8 @@ FEATURE_OBJECT_TYPE_NAMES: dict[int, str] = {
     int(ObjectTypeEnum.kCircularPatternFeatureObject): "circular_pattern",
     int(ObjectTypeEnum.kMirrorFeatureObject): "mirror",
     int(ObjectTypeEnum.kRibFeatureObject): "rib",
+    int(ObjectTypeEnum.kCoilFeatureObject): "coil",
+    int(ObjectTypeEnum.kMeshFeatureObject): "mesh_feature",
     # Sheet Metal features (Phase 3A)
     int(ObjectTypeEnum.kFaceFeatureObject): "sheet_metal_face",
     int(ObjectTypeEnum.kFlangeFeatureObject): "flange",
@@ -2402,3 +2575,31 @@ def decimal_marker_name(code: int) -> str:
 def arrowhead_type_name(code: int) -> str:
     """Return a normalized lowercase label for an ArrowheadTypeEnum integer."""
     return ARROWHEAD_TYPE_NAMES.get(int(code), f"unknown({code})")
+
+
+IMPORT_UNITS_TYPE_NAMES: dict[int, str] = {
+    int(ImportUnitsTypeEnum.kSourceUnitsType): "source",
+    int(ImportUnitsTypeEnum.kInchUnitsType): "in",
+    int(ImportUnitsTypeEnum.kFootUnitsType): "ft",
+    int(ImportUnitsTypeEnum.kCentimeterUnitsType): "cm",
+    int(ImportUnitsTypeEnum.kMillimeterUnitsType): "mm",
+    int(ImportUnitsTypeEnum.kMeterUnitsType): "m",
+    int(ImportUnitsTypeEnum.kMicronUnitsType): "um",
+}
+
+DRIVE_TYPE_NAMES: dict[int, str] = {
+    int(DriveTypeEnum.kDriveAngleType): "angle",
+    int(DriveTypeEnum.kDriveLinearPositionType): "linear_position",
+    int(DriveTypeEnum.kDriveOffsetType): "offset",
+    int(DriveTypeEnum.kDriveAngularPositionType): "angular_position",
+}
+
+
+def import_units_type_name(code: int) -> str:
+    """Return a normalized unit symbol for an ImportUnitsTypeEnum integer."""
+    return IMPORT_UNITS_TYPE_NAMES.get(int(code), f"unknown({code})")
+
+
+def drive_type_name(code: int) -> str:
+    """Return a normalized lowercase label for a DriveTypeEnum integer."""
+    return DRIVE_TYPE_NAMES.get(int(code), f"unknown({code})")

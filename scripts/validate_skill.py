@@ -79,6 +79,10 @@ REQUIRED_FILES = [
     "scripts/inv_delivery.py",
     "scripts/inv_file_rename.py",
     "scripts/inv_weldment.py",
+    # Phase 3B-2 Standard Mechanical Parts, Mesh Reference Import, and Kinematic Motion parity modules
+    "scripts/inv_standard_parts.py",
+    "scripts/inv_import_mesh_reference.py",
+    "scripts/inv_motion.py",
     # Phase 1A MCP server & governance layer
     "mcp-server/discovery.py",
     "mcp-server/policy.py",
@@ -106,6 +110,7 @@ REQUIRED_FILES = [
     "tests/test_inv_phase2b_gdt_package_review.py",
     "tests/test_inv_phase3a_assembly_sheetmetal.py",
     "tests/test_inv_phase3b1_delivery_rename_weldment.py",
+    "tests/test_inv_phase3b2_standard_mesh_motion.py",
 ]
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")

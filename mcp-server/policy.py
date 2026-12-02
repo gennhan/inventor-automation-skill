@@ -71,6 +71,11 @@ _READ: frozenset[str] = frozenset(
         "inv_extract_cut_list",
         "inv_inspect_weldment",
         "inv_get_gdt_style_options",
+        # Phase 3B-2 read-only standard part geometry, mesh inspection & kinematic motion audit tools
+        "inv_calculate_standard_part",
+        "inv_inspect_mesh_reference",
+        "inv_inspect_motion_constraints",
+        "inv_validate_motion_study",
         # Planned read-only Phase 1B / Phase 2 / Phase 3 tools
         "inv_measure_geometry",
         "inv_inspect_sketches",
@@ -155,6 +160,12 @@ _WRITE: frozenset[str] = frozenset(
         "inv_add_structural_member",
         "inv_configure_gdt_style_options",
         "inv_copy_gdt_annotations",
+        # Phase 3B-2 Standard mechanical parts, mesh reference import & kinematic motion sweep tools
+        "inv_create_spur_gear",
+        "inv_create_helical_spring",
+        "inv_create_roller_sprocket",
+        "inv_import_mesh_reference",
+        "inv_run_kinematic_motion",
         # Planned Phase 3B write tools
         "inv_export_active",
         "inv_review_active",
@@ -285,6 +296,15 @@ _NOTES: dict[str, str] = {
     "inv_get_gdt_style_options": "Read-only inspection of document-level GD&T & drafting style options (ActiveStandardStyle, First-Angle, decimal marker, FCF/Text/Leader styles in mm).",
     "inv_configure_gdt_style_options": "Updates document-level GD&T & drafting style options (standard, First-Angle, decimal marker, text height mm, arrowhead style, FCF style) inside a transaction.",
     "inv_copy_gdt_annotations": "Copies/transfers GD&T annotations between drawing sheets/documents or into an isolated .idw copy inside CAD-Workspace\\Inventor (read-only preview when dry_run=true).",
+    "inv_calculate_standard_part": "Pure-function parametric geometry & STV lookup calculator for spur gears, helical springs, and roller chain sprockets without touching Inventor COM.",
+    "inv_create_spur_gear": "Generates a headless native Inventor involute spur gear (.ipt) via PlanarSketch, ExtrudeFeatures, and CircularPatternFeatures with optional hub/bore/keyway (read-only preview when dry_run=true).",
+    "inv_create_helical_spring": "Generates a headless native Inventor helical spring (.ipt) via CoilFeatures (mm -> cm, deg -> rad) with volume/bounds readback and spring-rate calculations (read-only preview when dry_run=true).",
+    "inv_create_roller_sprocket": "Generates a headless native Inventor roller chain sprocket (.ipt) with roller-seat pocket cuts, CircularPatternFeatures, and optional hub/bore/keyway (read-only preview when dry_run=true).",
+    "inv_import_mesh_reference": "Headless import of external .stl/.obj/.3mf mesh references into Inventor with unit scaling, bounding-box/facet inspection, optional reference datums, .ipt save, and visual review inside CAD-Workspace\\Inventor.",
+    "inv_inspect_mesh_reference": "Read-only inspection of imported MeshFeatureSets, ImportedComponents, SurfaceBodies, facet counts, and mm bounding box on the active Inventor document.",
+    "inv_inspect_motion_constraints": "Read-only inspection of drivable assembly constraints (Mate/Flush/Angle/Insert/Tangent), ConstraintLimits, DriveSettings, PositionalRepresentations, and Dynamic Simulation add-in status.",
+    "inv_run_kinematic_motion": "Executes a deterministic stepped kinematic motion sweep on a constraint/parameter with 4x4 occurrence transforms (mm/deg), optional AnalyzeInterference collision detection, trace/keyframe export inside CAD-Workspace\\Inventor, and guaranteed initial-state restoration.",
+    "inv_validate_motion_study": "Read-only motion study readiness or completed sweep validation against delivery gates (drivable target, steps, rebuild health, interference, restoration) with explicit Dynamic Simulation limitations.",
     "inv_batch_export_files": "Writes multiple exported CAD/PDF files to disk and may overwrite existing outputs.",
 }
 
@@ -362,6 +382,10 @@ _ACTIVE_DOCUMENT_WRITES: frozenset[str] = frozenset(
         "inv_add_structural_member",
         "inv_configure_gdt_style_options",
         "inv_copy_gdt_annotations",
+        "inv_create_spur_gear",
+        "inv_create_helical_spring",
+        "inv_create_roller_sprocket",
+        "inv_run_kinematic_motion",
     }
 )
 
@@ -443,7 +467,14 @@ def classify(tool_name: str, arguments: Any = None) -> tuple[Effect, str]:
             return Effect.WRITE, f"Writes weldment cut-list CSV to '{csv_path.strip()}' inside CAD-Workspace\\Inventor."
         return Effect.READ, "Read-only weldment cut-list extraction."
 
-    if tool_name in {"inv_rename_copy_parts", "inv_rename_copy_assembly", "inv_copy_gdt_annotations"}:
+    if tool_name in {
+        "inv_rename_copy_parts",
+        "inv_rename_copy_assembly",
+        "inv_copy_gdt_annotations",
+        "inv_create_spur_gear",
+        "inv_create_helical_spring",
+        "inv_create_roller_sprocket",
+    }:
         if _extract_param(arguments, "dry_run") is True:
             return Effect.READ, f"Dry-run preview for '{tool_name}' without modifying Inventor documents or disk."
         return Effect.WRITE, _NOTES[tool_name]
