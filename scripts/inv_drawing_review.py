@@ -38,6 +38,7 @@ import math
 import os
 import re
 import sys
+import unicodedata
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
@@ -542,8 +543,36 @@ def _try_import_fitz() -> Any | None:
         return None
 
 
-def _is_overlap_candidate(text: str) -> bool:
+_PDF_DIACRITIC_ACCENT_MAX_AREA_PT2 = 3.0
+
+
+def _is_diacritic_or_accent_span(text: str, bbox_pt: Sequence[float] | None = None) -> bool:
+    """Return True for standalone Unicode combining diacritic marks or tiny (< 3.0 pt^2) accent spans.
+
+    Inventor's PDF translator frequently emits Vietnamese diacritic accents as separate 1-character
+    combining-mark or modifier spans overlapping the base letter's bounding box.
+    """
     compact = re.sub(r"\s+", "", str(text or "")).strip()
+    if not compact:
+        return True
+    if all(unicodedata.category(ch).startswith("M") for ch in compact):
+        return True
+    if len(compact) == 1 and unicodedata.category(compact[0]) == "Sk":
+        return True
+    if bbox_pt is not None and len(bbox_pt) == 4:
+        span_w = max(0.0, float(bbox_pt[2]) - float(bbox_pt[0]))
+        span_h = max(0.0, float(bbox_pt[3]) - float(bbox_pt[1]))
+        if (span_w * span_h) < _PDF_DIACRITIC_ACCENT_MAX_AREA_PT2:
+            return True
+    return False
+
+
+def _is_overlap_candidate(text: str, bbox_pt: Sequence[float] | None = None) -> bool:
+    compact = re.sub(r"\s+", "", str(text or "")).strip()
+    if not compact:
+        return False
+    if _is_diacritic_or_accent_span(compact, bbox_pt):
+        return False
     return not (len(compact) == 1 and compact.isalnum())
 
 
@@ -667,7 +696,9 @@ def audit_pdf_document(
                     x0, y0, x1, y1 = current["bbox_pt"]
                     active = [item for item in active if item["bbox_pt"][2] > x0]
                     for other in active:
-                        if not _is_overlap_candidate(other["text"]) or not _is_overlap_candidate(current["text"]):
+                        if not _is_overlap_candidate(other["text"], other["bbox_pt"]) or not _is_overlap_candidate(
+                            current["text"], current["bbox_pt"]
+                        ):
                             continue
                         ox0, oy0, ox1, oy1 = other["bbox_pt"]
                         dx = min(x1, ox1) - max(x0, ox0)

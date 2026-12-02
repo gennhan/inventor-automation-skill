@@ -32,7 +32,7 @@ import subprocess
 import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 try:
     from inv_connect import (
@@ -404,6 +404,55 @@ def _resolve_keyway_dimensions(
 # ---------------------------------------------------------------------------
 
 
+_COM_UNWRAP_KEYS: tuple[str, ...] = (
+    "work_plane",
+    "plane",
+    "planar_entity",
+    "work_axis",
+    "axis",
+    "entity",
+    "object",
+    "com_object",
+    "document",
+    "doc",
+)
+
+
+def _unwrap_com_entity(obj: Any, *, kind: str = "COM entity") -> Any:
+    """Recursively unwrap ``(com_obj, meta)`` tuples, lists, or wrapper dicts to the raw COM object."""
+    current = obj
+    for _ in range(8):
+        if isinstance(current, (tuple, list)):
+            if not current:
+                raise RuntimeError(f"Resolved {kind} is an empty {type(current).__name__}.")
+            current = current[0]
+            continue
+        if isinstance(current, Mapping):
+            matched = False
+            for key in _COM_UNWRAP_KEYS:
+                if key in current and current[key] is not None:
+                    current = current[key]
+                    matched = True
+                    break
+            if matched:
+                continue
+            raise TypeError(
+                f"Resolved {kind} wrapper dict does not contain a raw COM object (keys={sorted(current.keys())})."
+            )
+        break
+    if current is None:
+        raise RuntimeError(f"Resolved {kind} is None.")
+    if isinstance(current, (tuple, list, Mapping)):
+        raise TypeError(f"Resolved {kind} could not be unwrapped to a raw COM object (got {type(current).__name__}).")
+    return current
+
+
+def _resolve_raw_sketch_plane(comp_def: Any, plane_name: Any) -> Any:
+    """Resolve and unwrap a sketch plane to a raw COM ``WorkPlane`` / planar ``Face``."""
+    resolved = resolve_sketch_plane(comp_def, plane_name)
+    return _unwrap_com_entity(resolved, kind=f"WorkPlane '{plane_name}'")
+
+
 def _ensure_part_document(
     app: Any,
     doc: Any = None,
@@ -414,12 +463,13 @@ def _ensure_part_document(
     """Return ``(part_doc, created_new)``, validating DocumentType and optional empty-body rule."""
     created = False
     if doc is not None:
-        part_doc = doc
+        part_doc = _unwrap_com_entity(doc, kind="PartDocument")
     elif create_new_part:
         part_doc, _meta = new_metric_part(app, create_visible=True)
+        part_doc = _unwrap_com_entity(part_doc, kind="PartDocument")
         created = True
     else:
-        part_doc = get_active_part_document(app)
+        part_doc = _unwrap_com_entity(get_active_part_document(app), kind="PartDocument")
 
     if part_doc is None:
         raise RuntimeError("No active Autodesk Inventor PartDocument (.ipt) available.")
@@ -444,10 +494,33 @@ def _normal_work_axis_for_plane(comp_def: Any, plane_name: str) -> Any:
     """Resolve the Origin WorkAxis perpendicular to an Origin sketch plane (XY->Z, XZ->Y, YZ->X)."""
     token = str(plane_name or "XY Plane").strip().lower()
     if "yz" in token or "right" in token:
-        return resolve_work_axis(comp_def, "X")
+        return _unwrap_com_entity(resolve_work_axis(comp_def, "X"), kind="WorkAxis 'X'")
     if "xz" in token or "top" in token:
-        return resolve_work_axis(comp_def, "Y")
-    return resolve_work_axis(comp_def, "Z")
+        return _unwrap_com_entity(resolve_work_axis(comp_def, "Y"), kind="WorkAxis 'Y'")
+    return _unwrap_com_entity(resolve_work_axis(comp_def, "Z"), kind="WorkAxis 'Z'")
+
+
+def _verify_surface_bodies_before_save(
+    part_doc: Any,
+    comp_def: Any,
+    primary_feature: Any,
+    part_label: str,
+) -> dict[str, Any]:
+    """Run ``doc.Update2(True)`` verification and enforce ``comp_def.SurfaceBodies.Count >= 1`` before save."""
+    verification = update_and_verify_part(part_doc, primary_feature)
+    bodies_col = getattr(comp_def, "SurfaceBodies", None)
+    if bodies_col is not None:
+        surface_body_count = int(getattr(bodies_col, "Count", 0) or 0)
+    else:
+        surface_body_count = int(verification.get("solid_body_count", 0) or 0)
+    verification["surface_body_count"] = surface_body_count
+    if surface_body_count < 1:
+        raise RuntimeError(
+            f"{part_label} rebuild produced 0 SurfaceBodies after doc.Update2(True) "
+            f"(update_ok={verification.get('update_ok')}, health={verification.get('health_status')}); "
+            "refusing to save an empty .ipt document."
+        )
+    return verification
 
 
 def _pt2d_cm(tg: Any, x_mm: float, y_mm: float) -> Any:
@@ -573,6 +646,66 @@ def _draw_closed_polyline(sketch: Any, tg: Any, points_mm: Sequence[tuple[float,
     return created
 
 
+def _sketch_point_xy_cm(pt: Any) -> tuple[float, float] | None:
+    """Return ``(x_cm, y_cm)`` for a ``SketchPoint`` (via ``.Geometry``) or ``Point2d``."""
+    geom = getattr(pt, "Geometry", None)
+    src = geom if geom is not None else pt
+    x = getattr(src, "X", None)
+    y = getattr(src, "Y", None)
+    if isinstance(x, (int, float)) and isinstance(y, (int, float)):
+        return float(x), float(y)
+    return None
+
+
+def _spline_endpoint(spline: Any, *, is_end: bool, fallback: Any) -> Any:
+    """Extract the shared ``SketchPoint`` at the start or end of a ``SketchSpline``."""
+    attr = "EndSketchPoint" if is_end else "StartSketchPoint"
+    pt = getattr(spline, attr, None)
+    if pt is not None:
+        return pt
+    fit_point_fn = getattr(spline, "FitPoint", None)
+    if callable(fit_point_fn):
+        try:
+            idx = int(getattr(spline, "FitPointCount", 0) or 0) if is_end else 1
+            if idx >= 1:
+                fp = fit_point_fn(idx)
+                if fp is not None:
+                    return fp
+        except Exception:
+            pass
+    return fallback
+
+
+def _match_arc_endpoints(
+    arc: Any,
+    target_a_mm: tuple[float, float],
+    target_b_mm: tuple[float, float],
+    tg: Any,
+) -> tuple[Any, Any]:
+    """Return ``(sketch_pt_a, sketch_pt_b)`` matched geometrically to ``target_a_mm`` / ``target_b_mm``.
+
+    Inventor normalizes ``SketchArc`` orientation counter-clockwise regardless of ``AddByThreePoints``
+    argument order; matching ``StartSketchPoint`` / ``EndSketchPoint`` by sheet coordinates ensures
+    subsequent lines attach to the exact shared ``SketchPoint`` without creating self-intersecting loops.
+    """
+    sp = getattr(arc, "StartSketchPoint", None)
+    ep = getattr(arc, "EndSketchPoint", None)
+    if sp is not None and ep is not None:
+        sp_xy = _sketch_point_xy_cm(sp)
+        ep_xy = _sketch_point_xy_cm(ep)
+        if sp_xy is not None and ep_xy is not None:
+            ta_cm = (mm_to_cm(target_a_mm[0]), mm_to_cm(target_a_mm[1]))
+            tb_cm = (mm_to_cm(target_b_mm[0]), mm_to_cm(target_b_mm[1]))
+            direct_cost = math.dist(sp_xy, ta_cm) + math.dist(ep_xy, tb_cm)
+            swapped_cost = math.dist(sp_xy, tb_cm) + math.dist(ep_xy, ta_cm)
+            return (sp, ep) if direct_cost <= swapped_cost else (ep, sp)
+        return sp, ep
+    return (
+        sp or _pt2d_cm(tg, *target_a_mm),
+        ep or _pt2d_cm(tg, *target_b_mm),
+    )
+
+
 def _draw_spline_or_polyline(
     app: Any,
     sketch: Any,
@@ -591,16 +724,14 @@ def _draw_spline_or_polyline(
         spline = splines.Add(fit_pts, int(SplineFitMethodEnum.kSmoothSplineFit))
         if spline is not None:
             return (
-                getattr(spline, "StartSketchPoint", None) or _pt2d_cm(tg, *points_mm[0]),
-                getattr(spline, "EndSketchPoint", None) or _pt2d_cm(tg, *points_mm[-1]),
+                _spline_endpoint(spline, is_end=False, fallback=_pt2d_cm(tg, *points_mm[0])),
+                _spline_endpoint(spline, is_end=True, fallback=_pt2d_cm(tg, *points_mm[-1])),
                 "sketch_spline",
             )
 
     lines = sketch.SketchLines
     first_pt = None
     prev_pt = None
-    for px1, py1 in points_mm[:-1]:
-        pass
     for idx in range(len(points_mm) - 1):
         start_arg = prev_pt if prev_pt is not None else _pt2d_cm(tg, *points_mm[idx])
         end_arg = _pt2d_cm(tg, *points_mm[idx + 1])
@@ -630,6 +761,7 @@ def _add_hub_bore_keyway_features(
     prefix: str,
 ) -> list[dict[str, Any]]:
     """Optionally add hub boss, central bore cut, and parallel keyway cut in Inventor COM."""
+    sketch_plane = _unwrap_com_entity(sketch_plane, kind="WorkPlane")
     tg = app.TransientGeometry
     added: list[dict[str, Any]] = []
 
@@ -1112,7 +1244,7 @@ def create_spur_gear(
 
     part_doc, created_new = _ensure_part_document(app, doc, create_new_part=create_new_part)
     comp_def = part_doc.ComponentDefinition
-    sketch_plane = resolve_sketch_plane(comp_def, plane_name)
+    sketch_plane = _resolve_raw_sketch_plane(comp_def, plane_name)
     tg = app.TransientGeometry
     prefix = f"SpurGear_m{spec.module_mm:g}_z{spec.teeth}"
     strategy = str(spec.build_strategy or "circular_pattern").strip().lower()
@@ -1145,11 +1277,12 @@ def create_spur_gear(
             tooth_sketch.Name = f"{prefix}_SingleToothSketch"
             left_pts = list(geometry.single_tooth_left_flank_mm)
             right_pts = list(geometry.single_tooth_right_flank_mm)
-            # Slightly overlap into root blank (0.98 * root_r) so boolean Join is watertight
-            overlap_r_mm = max(
-                geometry.root_diameter_mm / 2.0 - min(0.25 * spec.module_mm, 0.5),
-                (spec.bore_diameter_mm / 2.0 + 0.5) if spec.bore_diameter_mm > 0 else geometry.root_diameter_mm * 0.45,
+            # Slightly overlap into root blank so boolean Join is watertight while staying strictly < root_r
+            raw_overlap_r = max(
+                root_r_mm - min(0.25 * spec.module_mm, 0.5),
+                (spec.bore_diameter_mm / 2.0 + 0.5) if spec.bore_diameter_mm > 0 else root_r_mm * 0.45,
             )
+            overlap_r_mm = min(raw_overlap_r, max(root_r_mm - 0.05, root_r_mm * 0.95))
             ang_l = math.atan2(geometry.single_tooth_root_left_mm[1], geometry.single_tooth_root_left_mm[0])
             ang_r = math.atan2(geometry.single_tooth_root_right_mm[1], geometry.single_tooth_root_right_mm[0])
             inner_left_mm = _polar_xy(overlap_r_mm, ang_l)
@@ -1158,7 +1291,7 @@ def create_spur_gear(
             l_start, l_tip, flank_entity_kind = _draw_spline_or_polyline(app, tooth_sketch, tg, left_pts)
             r_start, r_tip, _ = _draw_spline_or_polyline(app, tooth_sketch, tg, right_pts)
 
-            # Tip arc via SketchArcs.AddByThreePoints (or AddByCenterStartEndPoint fallback)
+            # Tip arc via SketchArcs.AddByThreePoints sharing exact SketchPoint endpoints (l_tip, r_tip)
             arcs = getattr(tooth_sketch, "SketchArcs", None)
             if arcs is not None and callable(getattr(arcs, "AddByThreePoints", None)):
                 arcs.AddByThreePoints(l_tip, _pt2d_cm(tg, *geometry.single_tooth_tip_mid_mm), r_tip)
@@ -1167,7 +1300,7 @@ def create_spur_gear(
             else:
                 tooth_sketch.SketchLines.AddByTwoPoints(l_tip, r_tip)
 
-            # Radial transitions into overlap root + closing chord inside root blank
+            # Radial transitions into overlap root + closing chord inside root blank (stitched via SketchPoints)
             l_root_seg = tooth_sketch.SketchLines.AddByTwoPoints(l_start, _pt2d_cm(tg, *inner_left_mm))
             r_root_seg = tooth_sketch.SketchLines.AddByTwoPoints(r_start, _pt2d_cm(tg, *inner_right_mm))
             l_in_pt = getattr(l_root_seg, "EndSketchPoint", None) or _pt2d_cm(tg, *inner_left_mm)
@@ -1257,7 +1390,7 @@ def create_spur_gear(
                     )
                 )
 
-    verification = update_and_verify_part(part_doc, primary_feature)
+    verification = _verify_surface_bodies_before_save(part_doc, comp_def, primary_feature, prefix)
     fit_active_view(app)
 
     save_result = None
@@ -1622,7 +1755,7 @@ def create_helical_spring(
         require_empty=require_empty,
     )
     comp_def = part_doc.ComponentDefinition
-    sketch_plane = resolve_sketch_plane(comp_def, plane_name)
+    sketch_plane = _resolve_raw_sketch_plane(comp_def, plane_name)
     tg = app.TransientGeometry
     feature_name = f"HelicalSpring_d{geometry.wire_diameter_mm:g}_D{geometry.mean_diameter_mm:g}_n{geometry.total_coils:g}"
     coil_mode = str(spec.coil_mode or "revolution_and_height").strip().lower()
@@ -1725,7 +1858,7 @@ def create_helical_spring(
             raise RuntimeError("Autodesk Inventor CoilFeatures returned None.")
         actual_name = _set_feature_name(coil_feat, feature_name)
 
-    verification = update_and_verify_part(part_doc, coil_feat)
+    verification = _verify_surface_bodies_before_save(part_doc, comp_def, coil_feat, feature_name)
     coil_readback = _readback_coil_feature(coil_feat)
     bbox_info = collect_bounding_box(part_doc)
     mass_info = collect_mass_properties(part_doc)
@@ -1984,7 +2117,7 @@ def create_roller_sprocket(
         require_empty=require_empty,
     )
     comp_def = part_doc.ComponentDefinition
-    sketch_plane = resolve_sketch_plane(comp_def, plane_name)
+    sketch_plane = _resolve_raw_sketch_plane(comp_def, plane_name)
     tg = app.TransientGeometry
     prefix = f"Sprocket_p{spec.chain_pitch_mm:g}_z{spec.teeth}"
     strategy = str(spec.build_strategy or "circular_pattern").strip().lower()
@@ -2027,13 +2160,13 @@ def create_roller_sprocket(
 
             arcs = getattr(pocket_sketch, "SketchArcs", None)
             if arcs is not None and callable(getattr(arcs, "AddByThreePoints", None)):
+                # Supply CCW order (top -> bottom -> bot_edge) and match SketchPoints geometrically
                 seat_arc = arcs.AddByThreePoints(
-                    _pt2d_cm(tg, *seat_bot_edge_mm),
-                    _pt2d_cm(tg, *seat_bottom_mm),
                     _pt2d_cm(tg, *seat_top_edge_mm),
+                    _pt2d_cm(tg, *seat_bottom_mm),
+                    _pt2d_cm(tg, *seat_bot_edge_mm),
                 )
-                p_bot = getattr(seat_arc, "StartSketchPoint", None) or _pt2d_cm(tg, *seat_bot_edge_mm)
-                p_top = getattr(seat_arc, "EndSketchPoint", None) or _pt2d_cm(tg, *seat_top_edge_mm)
+                p_top, p_bot = _match_arc_endpoints(seat_arc, seat_top_edge_mm, seat_bot_edge_mm, tg)
                 seg_u = pocket_sketch.SketchLines.AddByTwoPoints(p_top, _pt2d_cm(tg, *tip_upper_mm))
                 seg_l = pocket_sketch.SketchLines.AddByTwoPoints(p_bot, _pt2d_cm(tg, *tip_lower_mm))
                 u_end = getattr(seg_u, "EndSketchPoint", None) or _pt2d_cm(tg, *tip_upper_mm)
@@ -2124,7 +2257,7 @@ def create_roller_sprocket(
                     )
                 )
 
-    verification = update_and_verify_part(part_doc, primary_feature)
+    verification = _verify_surface_bodies_before_save(part_doc, comp_def, primary_feature, prefix)
     fit_active_view(app)
 
     save_result = None

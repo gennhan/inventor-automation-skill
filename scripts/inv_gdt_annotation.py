@@ -885,8 +885,10 @@ def add_datum_identifier(
     capability_notice: dict[str, Any] | None = None
     created_obj: Any = None
 
+    _DATUM_LEADER_FALLBACK_TEXT_HEIGHT_MM = 4.0
+
     def _create() -> Any:
-        nonlocal method_used, capability_notice
+        nonlocal method_used, capability_notice, pts_mm, pts_cm, attached
 
         # Path 1: Native Sheet.DatumIdentifierSymbols (when available on host COM or mock)
         datum_col = getattr(sheet, "DatumIdentifierSymbols", None)
@@ -930,7 +932,24 @@ def add_datum_identifier(
         if leader_notes is not None and callable(getattr(leader_notes, "Add", None)):
             method_used = "Sheet.DrawingNotes.LeaderNotes.Add(DatumFallback)"
             formatted = f"[{xml_escape(label)}]"
-            note = leader_notes.Add(leader_col, formatted)
+            active_leader_col = leader_col
+            # When the leader extends downward (y_end < y_start), shift the [A] text anchor
+            # downward by ~text height (4 mm) so the framed label never overlaps the parent view border.
+            if len(pts_mm) >= 2 and pts_mm[-1][1] < pts_mm[0][1]:
+                shifted_pts_mm = [
+                    (pts_mm[0][0], pts_mm[0][1] - _DATUM_LEADER_FALLBACK_TEXT_HEIGHT_MM),
+                    *pts_mm[1:],
+                ]
+                active_leader_col, pts_cm, attached = _build_leader_object_collection(
+                    app,
+                    sheet,
+                    shifted_pts_mm,
+                    view=view,
+                    attach_to_curve=attach_to_curve,
+                    curve_index=curve_index,
+                )
+                pts_mm = shifted_pts_mm
+            note = leader_notes.Add(active_leader_col, formatted)
             leader = getattr(note, "Leader", None)
             if leader is not None and hasattr(leader, "ArrowheadType"):
                 try:

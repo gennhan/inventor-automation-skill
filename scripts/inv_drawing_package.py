@@ -836,6 +836,126 @@ def format_parts_list_tcvn(
 # ---------------------------------------------------------------------------
 
 
+def _is_com_invalid_arg_error(exc: Exception) -> bool:
+    """Return True if *exc* looks like COM E_INVALIDARG (-2147024809 / 0x80070057)."""
+    msg = str(exc).lower()
+    if "-2147024809" in msg or "0x80070057" in msg or "e_invalidarg" in msg or "parameter is incorrect" in msg:
+        return True
+    for arg in getattr(exc, "args", ()):
+        if arg == -2147024809 or arg == 0x80070057:
+            return True
+    return False
+
+
+def _prepare_model_bom_view(view: Any, level_enum: int | None = None) -> tuple[Any | None, bool | None]:
+    """Ensure the referenced assembly BOM view is enabled outside any drawing transaction.
+
+    Returns ``(referenced_model_doc, structured_first_level_only)`` without raising on mocks.
+    """
+    ref_desc = getattr(view, "ReferencedDocumentDescriptor", None)
+    ref_doc = getattr(ref_desc, "ReferencedDocument", None) if ref_desc is not None else None
+    comp_def = getattr(ref_doc, "ComponentDefinition", None) if ref_doc is not None else None
+    bom = getattr(comp_def, "BOM", None) if comp_def is not None else None
+    first_level_only: bool | None = None
+    if bom is None:
+        return ref_doc, first_level_only
+
+    try:
+        if level_enum == int(PartsListLevelEnum.kPartsOnly):
+            if not bool(getattr(bom, "PartsOnlyViewEnabled", False)):
+                bom.PartsOnlyViewEnabled = True
+        else:
+            if not bool(getattr(bom, "StructuredViewEnabled", False)):
+                bom.StructuredViewEnabled = True
+            raw_fl = getattr(bom, "StructuredViewFirstLevelOnly", None)
+            if isinstance(raw_fl, bool):
+                first_level_only = raw_fl
+    except Exception:
+        pass
+    return ref_doc, first_level_only
+
+
+def _invoke_parts_list_add(
+    plist_col: Any,
+    view: Any,
+    pt_cm: Any,
+    level_int: int,
+    scheme_int: int,
+    sections_int: int,
+    wrap_left_bool: bool,
+    *,
+    ref_doc: Any = None,
+    structured_first_level_only: bool | None = None,
+) -> tuple[Any, int]:
+    """Invoke ``Sheet.PartsLists.Add`` with Inventor 2021 TypeLib-verified plain-int COM arguments.
+
+    On live Inventor 2021 (Major 25), passing optional ``NumberingScheme`` when ``Level`` is
+    ``kStructured`` (46593) or when the assembly BOM view is already enabled can raise
+    ``E_INVALIDARG (-2147024809)``. Similarly, passing ``kStructured`` (46593 = FirstLevel)
+    when ``BOM.StructuredViewFirstLevelOnly`` is ``False`` (AllLevels) raises ``E_INVALIDARG``.
+    """
+    lvl = int(level_int)
+    sch = int(scheme_int)
+    sec = max(1, int(sections_int))
+    wrap = bool(wrap_left_bool)
+
+    # Align requested structured level if the assembly BOM explicitly reports AllLevels vs FirstLevel
+    preferred_levels: list[int] = [lvl]
+    if lvl == int(PartsListLevelEnum.kStructured):
+        if structured_first_level_only is False:
+            preferred_levels = [int(PartsListLevelEnum.kStructuredAllLevels), lvl]
+        else:
+            preferred_levels.append(int(PartsListLevelEnum.kStructuredAllLevels))
+    elif lvl == int(PartsListLevelEnum.kStructuredAllLevels):
+        if structured_first_level_only is True:
+            preferred_levels = [int(PartsListLevelEnum.kStructured), lvl]
+        else:
+            preferred_levels.append(int(PartsListLevelEnum.kStructured))
+
+    is_default_tail = (
+        sec == 1
+        and wrap is True
+        and sch == int(NumberingSchemeEnum.kNumericNumbering)
+    )
+
+    attempts: list[tuple[tuple[Any, ...], int]] = []
+    if is_default_tail:
+        # Primary Inventor 2021 call: omit optional Variant NumberingScheme so COM uses native defaults
+        for cand_lvl in preferred_levels:
+            attempts.append(((view, pt_cm, int(cand_lvl)), int(cand_lvl)))
+        attempts.append(((view, pt_cm), int(preferred_levels[0])))
+        attempts.append(((view, pt_cm, int(PartsListLevelEnum.kPartsOnly)), int(PartsListLevelEnum.kPartsOnly)))
+        # Full 6-arg TypeLib call (also supports strict Python mocks requiring all 6 positional args)
+        attempts.append(((view, pt_cm, int(lvl), int(sch), int(sec), bool(wrap)), int(lvl)))
+    else:
+        attempts.append(((view, pt_cm, int(lvl), int(sch), int(sec), bool(wrap)), int(lvl)))
+        for cand_lvl in preferred_levels:
+            attempts.append(((view, pt_cm, int(cand_lvl)), int(cand_lvl)))
+        attempts.append(((view, pt_cm), int(preferred_levels[0])))
+        attempts.append(((view, pt_cm, int(PartsListLevelEnum.kPartsOnly), int(sch), int(sec), bool(wrap)), int(PartsListLevelEnum.kPartsOnly)))
+
+    if ref_doc is not None:
+        attempts.append(((ref_doc, pt_cm, int(preferred_levels[0])), int(preferred_levels[0])))
+
+    last_exc: Exception | None = None
+    for call_args, eff_level in attempts:
+        try:
+            plist = plist_col.Add(*call_args)
+            if plist is not None:
+                return plist, eff_level
+        except TypeError as exc:
+            last_exc = exc
+            continue
+        except Exception as exc:
+            last_exc = exc
+            if _is_com_invalid_arg_error(exc):
+                continue
+            raise
+
+    assert last_exc is not None
+    raise last_exc
+
+
 def add_parts_list(
     app: Any,
     dwg_doc: Any,
@@ -850,7 +970,11 @@ def add_parts_list(
     format_tcvn: bool = True,
     style_config: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Place a ``PartsList`` on a drawing sheet (``mm -> cm``) and optionally run ``format_parts_list_tcvn``."""
+    """Place a ``PartsList`` on a drawing sheet (``mm -> cm``) and optionally run ``format_parts_list_tcvn``.
+
+    Executes ``Sheet.PartsLists.Add`` strictly OUTSIDE custom API transactions because Inventor 2021
+    internally mutates the referenced assembly's BOMView enablement state during PartsList creation.
+    """
     doc = _require_drawing_document(app, dwg_doc)
     sheet = _resolve_sheet(doc, sheet_name=sheet_name)
     view = _resolve_view(sheet, view_or_name)
@@ -863,13 +987,13 @@ def add_parts_list(
             raise ValueError(
                 f"Unsupported parts list level '{level}'. Expected structured, parts_only, or structured_all_levels."
             )
-        level_enum = _PARTS_LIST_LEVEL_MAP[lkey]
+        level_enum = int(_PARTS_LIST_LEVEL_MAP[lkey])
 
     if isinstance(numbering_scheme, int) and not isinstance(numbering_scheme, bool):
         scheme_enum = int(numbering_scheme)
     else:
         skey = str(numbering_scheme or "numeric").strip().lower()
-        scheme_enum = _NUMBERING_SCHEME_MAP.get(skey, int(NumberingSchemeEnum.kNumericNumbering))
+        scheme_enum = int(_NUMBERING_SCHEME_MAP.get(skey, int(NumberingSchemeEnum.kNumericNumbering)))
 
     stv_layouts = load_stv_parts_list_layouts()
     mode_key = _detect_sheet_bom_mode(sheet, None, style_config)
@@ -881,27 +1005,28 @@ def add_parts_list(
         px_mm, py_mm = _compute_default_parts_list_position_mm(
             sheet, mode_key, float(layout_defaults["total_width_mm"])
         )
+    if not (math.isfinite(px_mm) and math.isfinite(py_mm)):
+        raise ValueError(f"PartsList position_mm must be finite coordinates; got ({px_mm}, {py_mm}).")
 
     pt_cm = _create_point2d_mm(app, px_mm, py_mm)  # mm -> Inventor internal cm (mm / 10.0)
-    added_index = 1
+    plist_col = getattr(sheet, "PartsLists", None)
+    if plist_col is None:
+        raise RuntimeError("Sheet.PartsLists is unavailable.")
 
-    def _create() -> Any:
-        nonlocal added_index
-        plist_col = getattr(sheet, "PartsLists", None)
-        if plist_col is None:
-            raise RuntimeError("Sheet.PartsLists is unavailable.")
-        plist = plist_col.Add(
-            view,
-            pt_cm,
-            level_enum,
-            scheme_enum,
-            int(number_of_sections),
-            bool(wrap_left),
-        )
-        added_index = max(1, int(getattr(plist_col, "Count", 1)))
-        return plist
-
-    _run_in_transaction(app, doc, "Add Parts List", _create)
+    # Pre-align referenced assembly BOM view and create PartsList OUTSIDE custom transactions
+    ref_doc, structured_first_level_only = _prepare_model_bom_view(view, level_enum)
+    _plist, effective_level_enum = _invoke_parts_list_add(
+        plist_col,
+        view,
+        pt_cm,
+        int(level_enum),
+        int(scheme_enum),
+        int(number_of_sections),
+        bool(wrap_left),
+        ref_doc=ref_doc,
+        structured_first_level_only=structured_first_level_only,
+    )
+    added_index = max(1, int(getattr(plist_col, "Count", 1)))
 
     format_report: dict[str, Any] | None = None
     if format_tcvn:
@@ -919,12 +1044,245 @@ def add_parts_list(
         "sheet": str(getattr(sheet, "Name", "") or ""),
         "view": str(getattr(view, "Name", "") or ""),
         "parts_list_index": added_index,
-        "level": parts_list_level_name(level_enum),
-        "level_enum": level_enum,
+        "level": parts_list_level_name(effective_level_enum),
+        "level_enum": int(effective_level_enum),
+        "numbering_scheme_enum": int(scheme_enum),
         "position_mm": [round(px_mm, 4), round(py_mm, 4)],
         "position_cm": [round(mm_to_cm(px_mm), 6), round(mm_to_cm(py_mm), 6)],
         "tcvn_format": format_report,
     }
+
+
+def _iter_view_drawing_curves(view: Any, model_obj: Any = None) -> list[tuple[int, Any]]:
+    """Return 1-based ``(idx, DrawingCurve)`` pairs from ``view.DrawingCurves`` (property or callable)."""
+    raw_attr = getattr(view, "DrawingCurves", None)
+    if raw_attr is None:
+        return []
+    curves_col = raw_attr
+    if callable(raw_attr):
+        try:
+            curves_col = raw_attr(model_obj) if model_obj is not None else raw_attr()
+        except Exception:
+            if model_obj is not None:
+                try:
+                    curves_col = raw_attr()
+                except Exception:
+                    return []
+            else:
+                return []
+    if curves_col is None or int(getattr(curves_col, "Count", 0) or 0) == 0:
+        return []
+    return list(iter_com_collection(curves_col))
+
+
+def _is_visible_drawing_curve(curve: Any) -> bool:
+    """Return True when *curve* has at least one visible, non-hidden segment (or exposes no Segments)."""
+    segments = getattr(curve, "Segments", None)
+    if segments is None:
+        return True
+    try:
+        seg_count = int(getattr(segments, "Count", 0) or 0)
+    except Exception:
+        return True
+    if seg_count <= 0:
+        return False
+    for _sidx, seg in iter_com_collection(segments):
+        visible = getattr(seg, "Visible", True)
+        hidden = getattr(seg, "HiddenLine", False)
+        if visible is not False and not bool(hidden):
+            return True
+    return False
+
+
+def _extract_curve_attach_point_cm(curve: Any, app: Any) -> Any | None:
+    """Return a sheet-space ``Point2d`` (in cm) lying on *curve* suitable for ``CreateGeometryIntent``."""
+    mid = getattr(curve, "MidPoint", None)
+    if mid is not None and hasattr(mid, "X") and hasattr(mid, "Y"):
+        return mid
+
+    segments = getattr(curve, "Segments", None)
+    if segments is not None:
+        try:
+            if int(getattr(segments, "Count", 0) or 0) > 0:
+                for _sidx, seg in iter_com_collection(segments):
+                    if getattr(seg, "Visible", True) is False or bool(getattr(seg, "HiddenLine", False)):
+                        continue
+                    for attr in ("StartPoint", "EndPoint"):
+                        spt = getattr(seg, attr, None)
+                        if spt is not None and hasattr(spt, "X") and hasattr(spt, "Y"):
+                            return spt
+                    seg_geom = getattr(seg, "Geometry", None)
+                    if seg_geom is not None:
+                        for attr in ("MidPoint", "StartPoint", "EndPoint"):
+                            gpt = getattr(seg_geom, attr, None)
+                            if gpt is not None and hasattr(gpt, "X") and hasattr(gpt, "Y"):
+                                return gpt
+        except Exception:
+            pass
+
+    for attr in ("StartPoint", "EndPoint"):
+        pt = getattr(curve, attr, None)
+        if pt is not None and hasattr(pt, "X") and hasattr(pt, "Y"):
+            return pt
+
+    # Circles / ellipses have MidPoint=None and StartPoint=None in Inventor 2021; sample Evaluator2D
+    eval2d = getattr(curve, "Evaluator2D", None)
+    tg = getattr(app, "TransientGeometry", None)
+    if eval2d is not None and tg is not None:
+        try:
+            get_ext = getattr(eval2d, "GetParamExtents", None)
+            get_pt = getattr(eval2d, "GetPointAtParam", None)
+            if callable(get_ext) and callable(get_pt):
+                ext = get_ext()
+                if isinstance(ext, (tuple, list)) and len(ext) >= 2:
+                    t_mid = 0.5 * (float(ext[0]) + float(ext[1]))
+                    coords = get_pt([t_mid])
+                    if isinstance(coords, (tuple, list)) and len(coords) >= 2:
+                        return tg.CreatePoint2d(float(coords[0]), float(coords[1]))
+        except Exception:
+            pass
+
+    center = getattr(curve, "CenterPoint", None)
+    if center is not None and hasattr(center, "X") and hasattr(center, "Y"):
+        return center
+    return None
+
+
+def _create_curve_geometry_intent(sheet: Any, curve: Any, attach_pt_cm: Any | None) -> Any | None:
+    """Bind a ``GeometryIntent`` to *curve* using ``sheet.CreateGeometryIntent(curve, attach_pt_cm)``."""
+    create_intent = getattr(sheet, "CreateGeometryIntent", None)
+    if not callable(create_intent):
+        return None
+    if attach_pt_cm is not None:
+        try:
+            intent = create_intent(curve, attach_pt_cm)
+            if intent is not None:
+                return intent
+        except Exception:
+            pass
+    try:
+        intent = create_intent(curve)
+        if intent is not None:
+            return intent
+    except Exception:
+        pass
+    try:
+        return create_intent(curve, int(PointIntentEnum.kMidPointIntent))
+    except Exception:
+        return None
+
+
+def _resolve_visible_curve_for_target(
+    view: Any,
+    app: Any,
+    *,
+    curve_override: Any = None,
+    occurrence: Any = None,
+    component_name: str | None = None,
+    target_point_mm: Sequence[float] | None = None,
+) -> tuple[Any | None, Any | None]:
+    """Resolve a visible ``(DrawingCurve, attach_pt_cm)`` for a target occurrence, component, or point."""
+    if curve_override is not None:
+        pt_cm = _extract_curve_attach_point_cm(curve_override, app)
+        return curve_override, pt_cm
+
+    if occurrence is not None:
+        for _idx, curve in _iter_view_drawing_curves(view, model_obj=occurrence):
+            if _is_visible_drawing_curve(curve):
+                pt_cm = _extract_curve_attach_point_cm(curve, app)
+                if pt_cm is not None:
+                    return curve, pt_cm
+
+    all_curves = _iter_view_drawing_curves(view)
+    if not all_curves:
+        return None, None
+
+    comp_want = str(component_name or "").strip().lower()
+    if comp_want:
+        fallback_hidden: tuple[Any | None, Any | None] = (None, None)
+        for _idx, curve in all_curves:
+            model_geom = getattr(curve, "ModelGeometry", None)
+            occ = getattr(model_geom, "ContainingOccurrence", None) if model_geom is not None else None
+            occ_name = str(getattr(occ, "Name", "") or "").strip().lower()
+            if occ_name != comp_want:
+                continue
+            pt_cm = _extract_curve_attach_point_cm(curve, app)
+            if pt_cm is None:
+                continue
+            if _is_visible_drawing_curve(curve):
+                return curve, pt_cm
+            if fallback_hidden[0] is None:
+                fallback_hidden = (curve, pt_cm)
+        if fallback_hidden[0] is not None:
+            return fallback_hidden
+
+    if target_point_mm is not None:
+        tx_cm = mm_to_cm(float(target_point_mm[0]))
+        ty_cm = mm_to_cm(float(target_point_mm[1]))
+        best_vis: tuple[float, Any, Any] | None = None
+        best_any: tuple[float, Any, Any] | None = None
+        for _idx, curve in all_curves:
+            pt_cm = _extract_curve_attach_point_cm(curve, app)
+            if pt_cm is None:
+                continue
+            try:
+                dist = math.hypot(float(pt_cm.X) - tx_cm, float(pt_cm.Y) - ty_cm)
+            except Exception:
+                continue
+            if _is_visible_drawing_curve(curve):
+                if best_vis is None or dist < best_vis[0]:
+                    best_vis = (dist, curve, pt_cm)
+            if best_any is None or dist < best_any[0]:
+                best_any = (dist, curve, pt_cm)
+        chosen = best_vis or best_any
+        if chosen is not None:
+            return chosen[1], chosen[2]
+
+    return None, None
+
+
+def _add_balloon_with_leader_points(
+    transient_objects: Any,
+    balloons_col: Any,
+    btype_enum: int,
+    *,
+    attach_intent: Any | None,
+    attach_pt_cm: Any,
+    balloon_pt_cm: Any,
+) -> Any:
+    """Call ``Sheet.Balloons.Add`` with ``GeometryIntent`` as the first entry in ``LeaderPoints``.
+
+    On live Inventor 2021, BOM-linked ``Sheet.Balloons.Add`` expects the ``GeometryIntent`` bound
+    to a visible ``DrawingCurve`` as the first entry of ``LeaderPoints`` followed by the balloon
+    placement ``Point2d``. Falls back to ``[balloon_pt_cm, attach_intent]`` if a host build or
+    test mock requires reversed ordering.
+    """
+    pts = transient_objects.CreateObjectCollection()
+    if attach_intent is not None:
+        pts.Add(attach_intent)
+        pts.Add(balloon_pt_cm)
+    else:
+        pts.Add(balloon_pt_cm)
+        pts.Add(attach_pt_cm)
+
+    try:
+        balloon = balloons_col.Add(pts)
+    except Exception:
+        if attach_intent is not None:
+            pts_alt = transient_objects.CreateObjectCollection()
+            pts_alt.Add(balloon_pt_cm)
+            pts_alt.Add(attach_intent)
+            balloon = balloons_col.Add(pts_alt)
+        else:
+            raise
+
+    set_bt = getattr(balloon, "SetBalloonType", None)
+    if callable(set_bt):
+        try:
+            set_bt(int(btype_enum))
+        except Exception:
+            pass
+    return balloon
 
 
 def add_auto_balloons(
@@ -942,8 +1300,9 @@ def add_auto_balloons(
 ) -> dict[str, Any]:
     """Place aligned assembly balloons around a view per STV ``C09 §5`` (all ``mm -> cm``).
 
-    When ``targets`` is omitted, enumerates unique component drawing curves on ``view`` and
-    aligns balloons vertically/horizontally outside the view boundary so leaders do not cross.
+    When ``targets`` is omitted, enumerates unique visible component ``DrawingCurve`` objects on
+    ``view``, binds each via ``sheet.CreateGeometryIntent(curve, attach_pt_cm)`` as the first entry
+    of ``LeaderPoints``, and aligns balloons outside the view boundary so leaders do not cross.
     """
     doc = _require_drawing_document(app, dwg_doc)
     sheet = _resolve_sheet(doc, sheet_name=sheet_name)
@@ -957,7 +1316,7 @@ def add_auto_balloons(
             raise ValueError(
                 f"Unsupported balloon_type '{balloon_type}'. Expected one of: {sorted(_BALLOON_TYPE_MAP)}."
             )
-        btype_enum = _BALLOON_TYPE_MAP[bkey]
+        btype_enum = int(_BALLOON_TYPE_MAP[bkey])
 
     side_key = str(placement_side or "right").strip().lower()
     if side_key not in _BALLOON_DIRECTION_MAP:
@@ -967,6 +1326,9 @@ def add_auto_balloons(
     tg = getattr(app, "TransientGeometry", None)
     if transient_objects is None or tg is None:
         raise RuntimeError("Inventor Application.TransientObjects and TransientGeometry are required.")
+
+    # Ensure model BOM view is enabled outside any drawing transaction before Balloons.Add
+    _prepare_model_bom_view(view)
 
     # Compute view bounding box in mm
     v_left_mm = cm_to_mm(float(getattr(view, "Left", 0.0) or 0.0))
@@ -991,16 +1353,32 @@ def add_auto_balloons(
                 b_pt = item.get("balloon_point_mm") or item.get("position_mm")
                 if not t_pt or not b_pt:
                     raise ValueError(f"targets[{idx}] requires 'target_point_mm' and 'balloon_point_mm'.")
-                pts = transient_objects.CreateObjectCollection()
-                pts.Add(_create_point2d_mm(app, float(b_pt[0]), float(b_pt[1])))  # mm -> cm
-                pts.Add(_create_point2d_mm(app, float(t_pt[0]), float(t_pt[1])))  # mm -> cm
-                balloon = balloons_col.Add(pts)
-                set_bt = getattr(balloon, "SetBalloonType", None)
-                if callable(set_bt):
-                    try:
-                        set_bt(btype_enum)
-                    except Exception:
-                        pass
+                balloon_pt_cm = _create_point2d_mm(app, float(b_pt[0]), float(b_pt[1]))  # mm -> cm
+                explicit_target_cm = _create_point2d_mm(app, float(t_pt[0]), float(t_pt[1]))  # mm -> cm
+
+                curve, curve_pt_cm = _resolve_visible_curve_for_target(
+                    view,
+                    app,
+                    curve_override=item.get("curve"),
+                    occurrence=item.get("occurrence"),
+                    component_name=item.get("component"),
+                    target_point_mm=t_pt,
+                )
+                attach_pt_cm = curve_pt_cm if curve_pt_cm is not None else explicit_target_cm
+                attached_intent = (
+                    _create_curve_geometry_intent(sheet, curve, attach_pt_cm)
+                    if curve is not None
+                    else None
+                )
+
+                balloon = _add_balloon_with_leader_points(
+                    transient_objects,
+                    balloons_col,
+                    btype_enum,
+                    attach_intent=attached_intent,
+                    attach_pt_cm=attach_pt_cm,
+                    balloon_pt_cm=balloon_pt_cm,
+                )
                 item_no = _read_balloon_item_number(balloon)
                 balloons_created.append(
                     {
@@ -1008,34 +1386,62 @@ def add_auto_balloons(
                         "item_number": item_no,
                         "balloon_point_mm": [round(float(b_pt[0]), 4), round(float(b_pt[1]), 4)],
                         "target_point_mm": [round(float(t_pt[0]), 4), round(float(t_pt[1]), 4)],
+                        "attached_to_curve": attached_intent is not None,
                         "balloon_type": balloon_type_name(btype_enum),
                     }
                 )
             return
 
-        # Automatic discovery from unique component curves in view
-        curves = getattr(view, "DrawingCurves", None)
-        if curves is None or int(getattr(curves, "Count", 0)) == 0:
+        # Automatic discovery from unique visible component curves in view
+        all_curves = _iter_view_drawing_curves(view)
+        if not all_curves:
             warnings.append(f"View '{getattr(view, 'Name', '')}' has no DrawingCurves to balloon.")
             return
 
-        seen_components: set[str] = set()
-        candidates: list[tuple[float, float, Any, str]] = []
-        for c_idx, curve in iter_com_collection(curves):
+        visible_by_comp: dict[str, tuple[float, float, Any, Any, str]] = {}
+        hidden_by_comp: dict[str, tuple[float, float, Any, Any, str]] = {}
+        fallback_non_occ: list[tuple[float, float, Any, Any, str]] = []
+
+        for c_idx, curve in all_curves:
             model_geom = getattr(curve, "ModelGeometry", None)
             occ = getattr(model_geom, "ContainingOccurrence", None) if model_geom is not None else None
             comp_key = str(getattr(occ, "Name", "") or f"curve_{c_idx}")
-            if occ is not None and comp_key in seen_components:
+
+            if occ is not None and comp_key in visible_by_comp:
                 continue
-            pt = getattr(curve, "MidPoint", None) or getattr(curve, "StartPoint", None) or getattr(curve, "CenterPoint", None)
-            if pt is None:
+
+            attach_pt_cm = _extract_curve_attach_point_cm(curve, app)
+            if attach_pt_cm is None:
                 continue
-            cx_mm = cm_to_mm(float(pt.X))
-            cy_mm = cm_to_mm(float(pt.Y))
-            seen_components.add(comp_key)
-            candidates.append((cx_mm, cy_mm, curve, comp_key))
-            if len(candidates) >= int(max_balloons):
-                break
+            cx_mm = cm_to_mm(float(attach_pt_cm.X))
+            cy_mm = cm_to_mm(float(attach_pt_cm.Y))
+            entry = (cx_mm, cy_mm, curve, attach_pt_cm, comp_key)
+            is_vis = _is_visible_drawing_curve(curve)
+
+            if occ is None:
+                if is_vis:
+                    fallback_non_occ.append(entry)
+                continue
+
+            if is_vis:
+                visible_by_comp[comp_key] = entry
+            elif comp_key not in hidden_by_comp:
+                hidden_by_comp[comp_key] = entry
+
+        # Prefer visible occurrence-bound curves; fall back to hidden occurrence curves, then non-occ curves
+        candidates: list[tuple[float, float, Any, Any, str]] = []
+        selected_keys: set[str] = set()
+        for comp_key, entry in visible_by_comp.items():
+            candidates.append(entry)
+            selected_keys.add(comp_key)
+        for comp_key, entry in hidden_by_comp.items():
+            if comp_key not in selected_keys:
+                candidates.append(entry)
+                selected_keys.add(comp_key)
+        if not candidates:
+            candidates.extend(fallback_non_occ)
+
+        candidates = candidates[: int(max_balloons)]
 
         # Sort candidates along alignment axis so leaders stay parallel and do not cross (STV C09 §5)
         if side_key in ("right", "left"):
@@ -1043,8 +1449,7 @@ def add_auto_balloons(
         else:
             candidates.sort(key=lambda item: item[0])
 
-        create_intent = getattr(sheet, "CreateGeometryIntent", None)
-        for idx, (cx_mm, cy_mm, curve, comp_key) in enumerate(candidates):
+        for idx, (cx_mm, cy_mm, curve, attach_pt_cm, comp_key) in enumerate(candidates):
             if side_key == "right":
                 bx_mm = v_right_mm + float(offset_mm)
                 by_mm = v_top_mm - idx * float(spacing_mm)
@@ -1058,27 +1463,18 @@ def add_auto_balloons(
                 bx_mm = v_left_mm + idx * float(spacing_mm)
                 by_mm = v_bottom_mm - float(offset_mm)
 
-            pts = transient_objects.CreateObjectCollection()
-            pts.Add(_create_point2d_mm(app, bx_mm, by_mm))  # mm -> cm
-            attached_intent = None
-            if callable(create_intent):
-                try:
-                    attached_intent = create_intent(curve, int(PointIntentEnum.kMidPointIntent))
-                except Exception:
-                    attached_intent = None
-            if attached_intent is not None:
-                pts.Add(attached_intent)
-            else:
-                pts.Add(_create_point2d_mm(app, cx_mm, cy_mm))  # mm -> cm
+            balloon_pt_cm = _create_point2d_mm(app, bx_mm, by_mm)  # mm -> cm
+            attached_intent = _create_curve_geometry_intent(sheet, curve, attach_pt_cm)
 
             try:
-                balloon = balloons_col.Add(pts)
-                set_bt = getattr(balloon, "SetBalloonType", None)
-                if callable(set_bt):
-                    try:
-                        set_bt(btype_enum)
-                    except Exception:
-                        pass
+                balloon = _add_balloon_with_leader_points(
+                    transient_objects,
+                    balloons_col,
+                    btype_enum,
+                    attach_intent=attached_intent,
+                    attach_pt_cm=attach_pt_cm,
+                    balloon_pt_cm=balloon_pt_cm,
+                )
                 balloons_created.append(
                     {
                         "index": idx + 1,
@@ -1086,6 +1482,7 @@ def add_auto_balloons(
                         "item_number": _read_balloon_item_number(balloon),
                         "balloon_point_mm": [round(bx_mm, 4), round(by_mm, 4)],
                         "target_point_mm": [round(cx_mm, 4), round(cy_mm, 4)],
+                        "attached_to_curve": attached_intent is not None,
                         "balloon_type": balloon_type_name(btype_enum),
                     }
                 )

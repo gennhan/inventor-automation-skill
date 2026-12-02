@@ -27,6 +27,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import math
 import os
 import shutil
 import zipfile
@@ -258,6 +259,39 @@ def _associated_drawing_paths(
 # ---------------------------------------------------------------------------
 
 
+def _read_component_mass_kg(
+    comp_def: Any = None,
+    ref_doc: Any = None,
+    occ: Any = None,
+) -> float | None:
+    """Read component mass in kg from ``MassProperties.Mass`` (matching ``inv_assembly.extract_assembly_bom``)."""
+    candidates: list[Any] = []
+    if comp_def is not None:
+        candidates.append(comp_def)
+    if ref_doc is not None:
+        ref_cd = getattr(ref_doc, "ComponentDefinition", None)
+        if ref_cd is not None and ref_cd is not comp_def:
+            candidates.append(ref_cd)
+    if occ is not None:
+        candidates.append(occ)
+
+    for target in candidates:
+        mp = getattr(target, "MassProperties", None)
+        if mp is None:
+            continue
+        try:
+            raw_val = getattr(mp, "Mass", None)
+            if raw_val is None or isinstance(raw_val, bool):
+                continue
+            mass_kg = float(raw_val)
+            if math.isfinite(mass_kg) and mass_kg >= 0.0:
+                rounded = round(mass_kg, 6)
+                return 0.0 if rounded == 0.0 else rounded
+        except Exception:
+            continue
+    return None
+
+
 def collect_assembly_bom(
     doc: Any,
     *,
@@ -293,6 +327,11 @@ def collect_assembly_bom(
             excluded = bom_struct in {"reference", "phantom"}
             if excluded and not include_excluded:
                 continue
+            mass_kg = item.get("mass_kg")
+            if mass_kg is None:
+                mass_kg = item.get("unit_mass_kg")
+            if mass_kg is None:
+                mass_kg = item.get("total_mass_kg")
             rows.append(
                 {
                     "item": item.get("item_number") or str(idx),
@@ -301,7 +340,7 @@ def collect_assembly_bom(
                     "description": str(item.get("description") or item.get("subject") or ""),
                     "material": str(item.get("material") or ""),
                     "quantity": int(item.get("quantity") or item.get("total_quantity") or 1),
-                    "mass_kg": item.get("mass_kg"),
+                    "mass_kg": mass_kg,
                     "file": str(item.get("file_path") or ""),
                     "component": str(item.get("display_name") or item.get("part_number") or ""),
                     "bom_structure": bom_struct,
@@ -337,6 +376,8 @@ def collect_assembly_bom(
         key = (ref_path or occ_name).casefold()
         if key in grouped:
             grouped[key]["quantity"] += 1
+            if grouped[key]["mass_kg"] is None:
+                grouped[key]["mass_kg"] = _read_component_mass_kg(occ_def, ref_doc, occ)
             continue
 
         part_number = _read_doc_prop(ref_doc, "Part Number") or Path(ref_path).stem or occ_name
@@ -353,7 +394,7 @@ def collect_assembly_bom(
             "description": description,
             "material": material,
             "quantity": 1,
-            "mass_kg": None,
+            "mass_kg": _read_component_mass_kg(occ_def, ref_doc, occ),
             "file": ref_path,
             "component": occ_name,
             "bom_structure": bom_structure_name(struct_code),

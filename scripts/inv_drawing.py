@@ -67,6 +67,7 @@ try:
         plan_standard_view_layout,
         resolve_base_view_orientation,
         resolve_view_style_enum,
+        select_standard_scale,
         validate_drawing_spec,
     )
     from inv_enums import (
@@ -129,6 +130,7 @@ except ImportError:
         plan_standard_view_layout,
         resolve_base_view_orientation,
         resolve_view_style_enum,
+        select_standard_scale,
         validate_drawing_spec,
     )
     from .inv_enums import (  # type: ignore[no-redef]
@@ -1768,12 +1770,34 @@ def _auto_layout_standard_views_internal(
         if role == "front":
             continue
         if role == "isometric":
+            orig_iso_scale = float(vplan["scale"])
+            iso_scale = orig_iso_scale
+            if not allow_extended_scales:
+                snapped = select_standard_scale(orig_iso_scale, allow_extended=False)
+                iso_scale = float(snapped["scale"])
+                vplan["scale"] = round(iso_scale, 6)
+                vplan["scale_label"] = str(snapped["label"])
+                if orig_iso_scale > 0.0 and not math.isclose(iso_scale, orig_iso_scale, rel_tol=1e-6, abs_tol=1e-9):
+                    ratio_factor = iso_scale / orig_iso_scale
+                    size_mm = vplan.get("size_mm")
+                    center_mm = vplan.get("center_mm")
+                    if isinstance(size_mm, dict) and isinstance(center_mm, (list, tuple)) and len(center_mm) >= 2:
+                        new_w = float(size_mm["width"]) * ratio_factor
+                        new_h = float(size_mm["height"]) * ratio_factor
+                        cx, cy = float(center_mm[0]), float(center_mm[1])
+                        vplan["size_mm"] = {"width": round(new_w, 4), "height": round(new_h, 4)}
+                        vplan["box_mm"] = {
+                            "left": round(cx - new_w / 2.0, 4),
+                            "bottom": round(cy - new_h / 2.0, 4),
+                            "right": round(cx + new_w / 2.0, 4),
+                            "top": round(cy + new_h / 2.0, 4),
+                        }
             iso_view, iso_meta = add_base_view(
                 app,
                 sheet,
                 model_doc,
                 vplan["center_mm"],
-                vplan["scale"],
+                iso_scale,
                 orientation="iso_top_right",
                 model_up_axis=model_up_axis,
                 view_style="shaded",
