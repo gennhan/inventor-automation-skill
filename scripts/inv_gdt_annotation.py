@@ -31,20 +31,27 @@ Key Autodesk Inventor COM mechanics verified against Inventor 2021 TypeLib
 
 from __future__ import annotations
 
+import hashlib
 import math
+import os
 import re
+import shutil
 from collections.abc import Mapping, Sequence
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape as xml_escape
 
 try:
     from inv_connect import (
         cm_to_mm,
+        ensure_inside_cad_workspace,
+        get_cad_workspace_root,
         get_com_item,
         inventor_transaction,
         iter_com_collection,
         mm_to_cm,
+        silent_operation,
     )
     from inv_drawing_spec import (
         format_tcvn_decimal,
@@ -53,23 +60,34 @@ try:
     )
     from inv_enums import (
         ArrowheadTypeEnum,
+        DecimalMarkerTypeEnum,
         DocumentTypeEnum,
+        DraftingStandardEnum,
+        FeatureControlFrameAdditionalSymbolsEnum,
         GeometricCharacteristicEnum,
         LayDirectionTypeEnum,
         MaterialConditionEnum,
+        MaterialRemovalModifierEnum,
         PointIntentEnum,
         SurfaceTextureTypeEnum,
+        arrowhead_type_name,
+        decimal_marker_name,
+        drafting_standard_name,
         geometric_characteristic_name,
         lay_direction_name,
         surface_texture_type_name,
+        units_type_name,
     )
 except ImportError:
     from .inv_connect import (  # type: ignore[no-redef]
         cm_to_mm,
+        ensure_inside_cad_workspace,
+        get_cad_workspace_root,
         get_com_item,
         inventor_transaction,
         iter_com_collection,
         mm_to_cm,
+        silent_operation,
     )
     from .inv_drawing_spec import (  # type: ignore[no-redef]
         format_tcvn_decimal,
@@ -78,15 +96,23 @@ except ImportError:
     )
     from .inv_enums import (  # type: ignore[no-redef]
         ArrowheadTypeEnum,
+        DecimalMarkerTypeEnum,
         DocumentTypeEnum,
+        DraftingStandardEnum,
+        FeatureControlFrameAdditionalSymbolsEnum,
         GeometricCharacteristicEnum,
         LayDirectionTypeEnum,
         MaterialConditionEnum,
+        MaterialRemovalModifierEnum,
         PointIntentEnum,
         SurfaceTextureTypeEnum,
+        arrowhead_type_name,
+        decimal_marker_name,
+        drafting_standard_name,
         geometric_characteristic_name,
         lay_direction_name,
         surface_texture_type_name,
+        units_type_name,
     )
 
 
@@ -1643,4 +1669,873 @@ def apply_gdt_annotations(
         },
         "symbols": evidence,
         "warnings": list(dict.fromkeys(warnings)),
+    }
+
+
+# ---------------------------------------------------------------------------
+# 6. GD&T Options Validation & Document Drafting Style Inspection/Update
+#    (1:1 Parity Closure for sw_gdt_options.py)
+# ---------------------------------------------------------------------------
+
+DECIMAL_MARKER_MAP: dict[str, int] = {
+    "comma": int(DecimalMarkerTypeEnum.kCommaDecimalMarker),
+    ",": int(DecimalMarkerTypeEnum.kCommaDecimalMarker),
+    "period": int(DecimalMarkerTypeEnum.kPeriodDecimalMarker),
+    "dot": int(DecimalMarkerTypeEnum.kPeriodDecimalMarker),
+    ".": int(DecimalMarkerTypeEnum.kPeriodDecimalMarker),
+}
+
+GDT_ADDITIONAL_SYMBOL_MAP: dict[str, int] = {
+    "common_zone": int(FeatureControlFrameAdditionalSymbolsEnum.kCommonZone),
+    "cz": int(FeatureControlFrameAdditionalSymbolsEnum.kCommonZone),
+    "unequally_disposed": int(FeatureControlFrameAdditionalSymbolsEnum.kUnequallyDisposedToleranceZone),
+    "uz": int(FeatureControlFrameAdditionalSymbolsEnum.kUnequallyDisposedToleranceZone),
+    "any_cross_section": int(FeatureControlFrameAdditionalSymbolsEnum.kAnyCrossSection),
+    "acs": int(FeatureControlFrameAdditionalSymbolsEnum.kAnyCrossSection),
+    "any_longitudinal_section": int(FeatureControlFrameAdditionalSymbolsEnum.kAnyLongitudinalSection),
+    "als": int(FeatureControlFrameAdditionalSymbolsEnum.kAnyLongitudinalSection),
+    "contact_feature": int(FeatureControlFrameAdditionalSymbolsEnum.kContactingFeature),
+    "variable_distance": int(FeatureControlFrameAdditionalSymbolsEnum.kVariableDistance),
+    "orientation_only": int(FeatureControlFrameAdditionalSymbolsEnum.kOrientationConstraintOnly),
+    "plane": int(FeatureControlFrameAdditionalSymbolsEnum.kPlaneSymbol),
+    "straight_line": int(FeatureControlFrameAdditionalSymbolsEnum.kStraightLine),
+    "point": int(FeatureControlFrameAdditionalSymbolsEnum.kPointSymbol),
+    "least_squares": int(FeatureControlFrameAdditionalSymbolsEnum.kLeastSquaresAssociationCriterion),
+    "maximum_inscribed": int(FeatureControlFrameAdditionalSymbolsEnum.kMaximumInscribedAssociationCriterion),
+    "minimum_circumscribed": int(FeatureControlFrameAdditionalSymbolsEnum.kMinimumCircumscribedAssociationCriterion),
+}
+
+
+def normalize_gdt_options(
+    options: Mapping[str, Any] | None,
+    *,
+    characteristic: str | None = None,
+    tolerance_mm: float | None = None,
+    diameter_zone: bool = False,
+    material_condition: str | None = None,
+) -> dict[str, Any]:
+    """Validate and normalize structured ISO 1101 / ASME Y14.5 GD&T modifier options.
+
+    Provides 1-to-1 functional parity with ``sw_gdt_options.py`` without SolidWorks XML
+    serialization, mapping modifiers onto verified Inventor
+    ``MaterialRemovalModifierEnum`` and ``FeatureControlFrameAdditionalSymbolsEnum`` values.
+    """
+    if options is None:
+        return {
+            "normalized": {},
+            "modifier_bitmask": 0,
+            "additional_symbol_enums": [],
+            "suffix_tokens": [],
+        }
+    if not isinstance(options, Mapping):
+        raise ValueError("GD&T options must be a mapping.")
+
+    allowed = {
+        "zone_shape",
+        "unequal_outside_mm",
+        "combination",
+        "projected_zone_mm",
+        "free_state",
+        "statistical",
+        "reciprocity",
+        "tangent_plane",
+        "envelope",
+        "associated_feature",
+        "section",
+    }
+    unknown = set(options.keys()) - allowed
+    if unknown:
+        raise ValueError(f"Unknown GD&T option field(s): {sorted(unknown)}")
+
+    canon_char = _normalize_characteristic(characteristic) if characteristic else None
+    normalized: dict[str, Any] = {}
+    modifier_mask = 0
+    additional_enums: list[int] = []
+    suffix_tokens: list[str] = []
+
+    if "zone_shape" in options and options["zone_shape"] is not None:
+        shape = str(options["zone_shape"]).strip().lower()
+        if shape not in {"none", "diameter", "spherical_diameter", "square"}:
+            raise ValueError(f"Unsupported zone_shape '{shape}'.")
+        if (shape in {"diameter", "spherical_diameter"}) != bool(diameter_zone):
+            raise ValueError("zone_shape conflicts with diameter_zone declaration.")
+        normalized["zone_shape"] = shape
+        if shape == "diameter":
+            modifier_mask |= int(MaterialRemovalModifierEnum.kDiameterModifier)
+        elif shape == "square":
+            modifier_mask |= int(MaterialRemovalModifierEnum.kSquareModifier)
+
+    if "unequal_outside_mm" in options and options["unequal_outside_mm"] is not None:
+        uz = float(options["unequal_outside_mm"])
+        if not math.isfinite(uz) or uz < 0:
+            raise ValueError("unequal_outside_mm must be finite and >= 0.")
+        if canon_char and canon_char not in {"line_profile", "surface_profile"}:
+            raise ValueError("unequal_outside_mm (UZ) requires a line_profile or surface_profile characteristic.")
+        if tolerance_mm is not None and uz > float(tolerance_mm):
+            raise ValueError("unequal_outside_mm cannot exceed total tolerance_mm.")
+        normalized["unequal_outside_mm"] = uz
+        modifier_mask |= int(MaterialRemovalModifierEnum.kUnequallyDisposedModifier)
+        additional_enums.append(int(FeatureControlFrameAdditionalSymbolsEnum.kUnequallyDisposedToleranceZone))
+        suffix_tokens.append(f"UZ {format_tcvn_decimal(uz)}")
+
+    if "combination" in options and options["combination"] is not None:
+        comb = str(options["combination"]).strip().upper()
+        if comb not in {"CZ", "SZ"}:
+            raise ValueError("combination must be 'CZ' or 'SZ'.")
+        normalized["combination"] = comb
+        if comb == "CZ":
+            additional_enums.append(int(FeatureControlFrameAdditionalSymbolsEnum.kCommonZone))
+        suffix_tokens.append(comb)
+
+    if "projected_zone_mm" in options and options["projected_zone_mm"] is not None:
+        pz = float(options["projected_zone_mm"])
+        if not math.isfinite(pz) or pz <= 0:
+            raise ValueError("projected_zone_mm must be finite and > 0.")
+        if canon_char and (canon_char not in {"position", "parallelism", "perpendicularity", "angularity"} or not diameter_zone):
+            raise ValueError(
+                "projected_zone_mm requires cylindrical position, parallelism, perpendicularity, or angularity."
+            )
+        normalized["projected_zone_mm"] = pz
+        modifier_mask |= int(MaterialRemovalModifierEnum.kProjectedToleranceZoneModifier)
+
+    if options.get("free_state"):
+        normalized["free_state"] = True
+        modifier_mask |= int(MaterialRemovalModifierEnum.kFreeStateModifier)
+
+    if options.get("statistical"):
+        normalized["statistical"] = True
+        modifier_mask |= int(MaterialRemovalModifierEnum.kStatisticalToleranceModifier)
+
+    if options.get("reciprocity"):
+        mc_code, _, _, _ = _normalize_material_condition(material_condition)
+        if mc_code not in {"M", "L"}:
+            raise ValueError("Reciprocity requirement must be paired with 'M' or 'L' material condition.")
+        normalized["reciprocity"] = True
+        modifier_mask |= int(MaterialRemovalModifierEnum.kReciprocityModifier)
+        suffix_tokens.append("\u24c7")
+
+    if options.get("tangent_plane"):
+        normalized["tangent_plane"] = True
+        modifier_mask |= int(MaterialRemovalModifierEnum.kTangentPlaneModifier)
+        suffix_tokens.append("\u24c9")
+
+    if options.get("envelope"):
+        normalized["envelope"] = True
+        modifier_mask |= int(MaterialRemovalModifierEnum.kEnvelopeRequirementModifier)
+        suffix_tokens.append("\u24ba")
+
+    if "associated_feature" in options and options["associated_feature"] is not None:
+        af = str(options["associated_feature"]).strip().lower()
+        af_map = {
+            "least_squares": int(FeatureControlFrameAdditionalSymbolsEnum.kLeastSquaresAssociationCriterion),
+            "maximum_inscribed": int(FeatureControlFrameAdditionalSymbolsEnum.kMaximumInscribedAssociationCriterion),
+            "minimum_circumscribed": int(FeatureControlFrameAdditionalSymbolsEnum.kMinimumCircumscribedAssociationCriterion),
+        }
+        if af not in af_map:
+            raise ValueError(f"Unsupported associated_feature '{af}'. Supported: {sorted(af_map)}.")
+        normalized["associated_feature"] = af
+        additional_enums.append(af_map[af])
+
+    if "section" in options and options["section"] is not None:
+        sec = str(options["section"]).strip().lower()
+        sec_map = {
+            "cross": int(FeatureControlFrameAdditionalSymbolsEnum.kAnyCrossSection),
+            "longitudinal": int(FeatureControlFrameAdditionalSymbolsEnum.kAnyLongitudinalSection),
+        }
+        if sec not in sec_map:
+            raise ValueError("section must be 'cross' or 'longitudinal'.")
+        normalized["section"] = sec
+        additional_enums.append(sec_map[sec])
+
+    return {
+        "normalized": normalized,
+        "modifier_bitmask": modifier_mask,
+        "additional_symbol_enums": additional_enums,
+        "suffix_tokens": suffix_tokens,
+    }
+
+
+def _list_style_names(styles_mgr: Any, attr_name: str) -> list[str]:
+    col = getattr(styles_mgr, attr_name, None)
+    if col is None:
+        return []
+    names: list[str] = []
+    try:
+        for _idx, item in iter_com_collection(col):
+            nm = str(getattr(item, "Name", "") or "").strip()
+            if nm:
+                names.append(nm)
+    except Exception:
+        pass
+    return names
+
+
+def _resolve_active_fcf_style(
+    doc: Any,
+    styles_mgr: Any,
+    fcf_style_name: str | None = None,
+) -> Any | None:
+    if fcf_style_name:
+        found = _resolve_style_item(doc, "FeatureControlFrameStyles", fcf_style_name)
+        if found is None:
+            raise LookupError(f"FeatureControlFrameStyle '{fcf_style_name}' not found in StylesManager.")
+        return found
+    active_std = getattr(styles_mgr, "ActiveStandardStyle", None)
+    obj_defaults = getattr(active_std, "ActiveObjectDefaults", None) if active_std is not None else None
+    fcf_style = getattr(obj_defaults, "FeatureControlFrameStyle", None) if obj_defaults is not None else None
+    if fcf_style is not None:
+        return fcf_style
+    fcf_col = getattr(styles_mgr, "FeatureControlFrameStyles", None)
+    if fcf_col is not None and int(getattr(fcf_col, "Count", 0) or 0) > 0:
+        return get_com_item(fcf_col, 1)
+    return None
+
+
+def get_gdt_style_options(
+    app: Any,
+    dwg_doc: Any = None,
+    *,
+    fcf_style_name: str | None = None,
+) -> dict[str, Any]:
+    """Inspect document-level GD&T & drafting style options on the active DrawingDocument.
+
+    Reads ``DrawingStylesManager`` -> ``ActiveStandardStyle``, active/named
+    ``FeatureControlFrameStyle``, linked ``TextStyle`` (text height converted ``cm -> mm``),
+    and linked ``LeaderStyle`` (arrowhead type and sizes converted ``cm -> mm``).
+    """
+    doc = _require_drawing_document(app, dwg_doc)
+    styles_mgr = getattr(doc, "StylesManager", None)
+    if styles_mgr is None:
+        raise RuntimeError("DrawingDocument.StylesManager is unavailable.")
+
+    active_std = getattr(styles_mgr, "ActiveStandardStyle", None)
+    std_info: dict[str, Any] = {}
+    if active_std is not None:
+        raw_intl = getattr(active_std, "InternationalStandardReference", None)
+        raw_dec = getattr(active_std, "DecimalMarkerType", None)
+        raw_units = getattr(active_std, "LinearUnits", None)
+        std_info = {
+            "name": str(getattr(active_std, "Name", "") or ""),
+            "international_standard": drafting_standard_name(int(raw_intl)) if raw_intl is not None else None,
+            "international_standard_enum": int(raw_intl) if raw_intl is not None else None,
+            "first_angle_projection": bool(getattr(active_std, "FirstAngleProjection", False)),
+            "decimal_marker": decimal_marker_name(int(raw_dec)) if raw_dec is not None else None,
+            "decimal_marker_enum": int(raw_dec) if raw_dec is not None else None,
+            "linear_units": units_type_name(int(raw_units)) if raw_units is not None else None,
+            "exclude_characters": str(getattr(active_std, "ExcludeCharacters", "") or ""),
+        }
+
+    fcf_style = _resolve_active_fcf_style(doc, styles_mgr, fcf_style_name=fcf_style_name)
+    fcf_info: dict[str, Any] = {}
+    text_info: dict[str, Any] = {}
+    leader_info: dict[str, Any] = {}
+
+    if fcf_style is not None:
+        raw_fdec = getattr(fcf_style, "DecimalMarkerType", None)
+        raw_funits = getattr(fcf_style, "LinearUnits", None)
+        raw_size_cm = getattr(fcf_style, "Size", None)
+        raw_ws_cm = getattr(fcf_style, "WhiteSpace", None)
+        fcf_info = {
+            "name": str(getattr(fcf_style, "Name", "") or ""),
+            "linear_units": units_type_name(int(raw_funits)) if raw_funits is not None else None,
+            "decimal_marker": decimal_marker_name(int(raw_fdec)) if raw_fdec is not None else None,
+            "decimal_marker_enum": int(raw_fdec) if raw_fdec is not None else None,
+            "leading_zero_display": bool(getattr(fcf_style, "LeadingZeroDisplay", True)),
+            "trailing_zero_display": bool(getattr(fcf_style, "TrailingZeroDisplay", False)),
+            "scale_to_text_height": bool(getattr(fcf_style, "ScaleToTextHeight", True)),
+            "size_mm": round(cm_to_mm(float(raw_size_cm)), 4) if isinstance(raw_size_cm, (int, float)) else None,
+            "white_space_mm": round(cm_to_mm(float(raw_ws_cm)), 4) if isinstance(raw_ws_cm, (int, float)) else None,
+            "merge_symbol": bool(getattr(fcf_style, "MergeSymbol", False)),
+            "merge_tolerance": bool(getattr(fcf_style, "MergeTolerance", False)),
+            "merge_datum": bool(getattr(fcf_style, "MergeDatum", False)),
+            "align_cells_vertically": bool(getattr(fcf_style, "AlignCellsVertically", False)),
+            "allow_tolerance2": bool(getattr(fcf_style, "AllowTolerance2", False)),
+            "attach_leader_to_corner": bool(getattr(fcf_style, "AttachLeaderToCorner", False)),
+        }
+
+        ts = getattr(fcf_style, "TextStyle", None)
+        if ts is not None:
+            fs_cm = getattr(ts, "FontSize", None)
+            text_info = {
+                "name": str(getattr(ts, "Name", "") or ""),
+                "font": str(getattr(ts, "Font", "") or ""),
+                "text_height_mm": round(cm_to_mm(float(fs_cm)), 4) if isinstance(fs_cm, (int, float)) else None,
+                "bold": bool(getattr(ts, "Bold", False)),
+                "italic": bool(getattr(ts, "Italic", False)),
+            }
+
+        ls = getattr(fcf_style, "LeaderStyle", None)
+        if ls is not None:
+            raw_at = getattr(ls, "ArrowheadType", None)
+            asz_cm = getattr(ls, "ArrowheadSize", None)
+            aht_cm = getattr(ls, "ArrowheadHeight", None)
+            lw_cm = getattr(ls, "LineWeight", None)
+            aad_cm = getattr(ls, "AllAroundSymbolDiameter", None)
+            leader_info = {
+                "name": str(getattr(ls, "Name", "") or ""),
+                "arrowhead_type": arrowhead_type_name(int(raw_at)) if raw_at is not None else None,
+                "arrowhead_type_enum": int(raw_at) if raw_at is not None else None,
+                "arrowhead_size_mm": round(cm_to_mm(float(asz_cm)), 4) if isinstance(asz_cm, (int, float)) else None,
+                "arrowhead_height_mm": round(cm_to_mm(float(aht_cm)), 4) if isinstance(aht_cm, (int, float)) else None,
+                "line_weight_mm": round(cm_to_mm(float(lw_cm)), 4) if isinstance(lw_cm, (int, float)) else None,
+                "all_around_diameter_mm": round(cm_to_mm(float(aad_cm)), 4) if isinstance(aad_cm, (int, float)) else None,
+            }
+
+    return {
+        "ok": True,
+        "document": str(getattr(doc, "DisplayName", "") or ""),
+        "standard": std_info,
+        "fcf_style": fcf_info,
+        "text_style": text_info,
+        "leader_style": leader_info,
+        "available_styles": {
+            "standard_styles": _list_style_names(styles_mgr, "StandardStyles"),
+            "fcf_styles": _list_style_names(styles_mgr, "FeatureControlFrameStyles"),
+            "text_styles": _list_style_names(styles_mgr, "TextStyles"),
+            "leader_styles": _list_style_names(styles_mgr, "LeaderStyles"),
+            "surface_texture_styles": _list_style_names(styles_mgr, "SurfaceTextureStyles"),
+        },
+        "stv_compliance": {
+            "first_angle_ok": bool(std_info.get("first_angle_projection")),
+            "comma_decimal_ok": (
+                std_info.get("decimal_marker") == "comma"
+                and (fcf_info.get("decimal_marker") in {None, "comma"})
+            ),
+        },
+    }
+
+
+def configure_gdt_style_options(
+    app: Any,
+    dwg_doc: Any = None,
+    *,
+    standard_style_name: str | None = None,
+    first_angle_projection: bool | None = None,
+    decimal_marker: str | int | None = None,
+    fcf_style_name: str | None = None,
+    copy_fcf_style_as: str | None = None,
+    text_style_name: str | None = None,
+    text_height_mm: float | None = None,
+    text_font: str | None = None,
+    leader_style_name: str | None = None,
+    arrowhead_type: str | int | None = None,
+    arrowhead_size_mm: float | None = None,
+    fcf_size_mm: float | None = None,
+    merge_symbol: bool | None = None,
+    merge_tolerance: bool | None = None,
+    merge_datum: bool | None = None,
+    align_cells_vertically: bool | None = None,
+    attach_leader_to_corner: bool | None = None,
+) -> dict[str, Any]:
+    """Update document-level GD&T & drafting style options inside an Inventor transaction (``mm -> cm``).
+
+    Returns verified ``before`` and ``after`` snapshots via ``get_gdt_style_options()``.
+    """
+    doc = _require_drawing_document(app, dwg_doc)
+    styles_mgr = getattr(doc, "StylesManager", None)
+    if styles_mgr is None:
+        raise RuntimeError("DrawingDocument.StylesManager is unavailable.")
+
+    # Pre-validate numeric & enum inputs
+    dec_enum: int | None = None
+    if decimal_marker is not None:
+        if isinstance(decimal_marker, int) and not isinstance(decimal_marker, bool):
+            dec_enum = int(decimal_marker)
+        else:
+            dkey = str(decimal_marker).strip().lower()
+            if dkey not in DECIMAL_MARKER_MAP:
+                raise ValueError(
+                    f"Unsupported decimal_marker '{decimal_marker}'. Expected 'comma' or 'period'."
+                )
+            dec_enum = DECIMAL_MARKER_MAP[dkey]
+
+    arrow_enum: int | None = None
+    if arrowhead_type is not None:
+        if isinstance(arrowhead_type, int) and not isinstance(arrowhead_type, bool):
+            arrow_enum = int(arrowhead_type)
+        else:
+            akey = str(arrowhead_type).strip().lower()
+            if akey not in ARROWHEAD_TYPE_MAP:
+                raise ValueError(
+                    f"Unsupported arrowhead_type '{arrowhead_type}'. Supported: {sorted(ARROWHEAD_TYPE_MAP)}."
+                )
+            arrow_enum = ARROWHEAD_TYPE_MAP[akey]
+
+    for label, val in (
+        ("text_height_mm", text_height_mm),
+        ("arrowhead_size_mm", arrowhead_size_mm),
+        ("fcf_size_mm", fcf_size_mm),
+    ):
+        if val is not None:
+            if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(float(val)) or float(val) <= 0:
+                raise ValueError(f"{label} must be finite and > 0; got {val!r}.")
+
+    before = get_gdt_style_options(app, doc, fcf_style_name=fcf_style_name)
+    changes: list[str] = []
+    target_fcf_name = copy_fcf_style_as or fcf_style_name
+
+    def _apply() -> None:
+        nonlocal target_fcf_name
+
+        if standard_style_name:
+            std_obj = _resolve_style_item(doc, "StandardStyles", standard_style_name)
+            if std_obj is None:
+                raise LookupError(f"DrawingStandardStyle '{standard_style_name}' not found.")
+            styles_mgr.ActiveStandardStyle = std_obj
+            changes.append(f"ActiveStandardStyle={standard_style_name}")
+
+        active_std = getattr(styles_mgr, "ActiveStandardStyle", None)
+        if active_std is not None:
+            if first_angle_projection is not None:
+                active_std.FirstAngleProjection = bool(first_angle_projection)
+                changes.append(f"FirstAngleProjection={bool(first_angle_projection)}")
+            if dec_enum is not None:
+                active_std.DecimalMarkerType = dec_enum
+                changes.append(f"Standard.DecimalMarkerType={decimal_marker_name(dec_enum)}")
+
+        fcf_style = _resolve_active_fcf_style(doc, styles_mgr, fcf_style_name=fcf_style_name)
+        if fcf_style is not None:
+            if copy_fcf_style_as and str(copy_fcf_style_as).strip():
+                fcf_style = fcf_style.Copy(str(copy_fcf_style_as).strip())
+                target_fcf_name = str(getattr(fcf_style, "Name", copy_fcf_style_as))
+                changes.append(f"CopiedFeatureControlFrameStyle={target_fcf_name}")
+
+            if dec_enum is not None:
+                fcf_style.DecimalMarkerType = dec_enum
+                changes.append(f"FCF.DecimalMarkerType={decimal_marker_name(dec_enum)}")
+
+            if fcf_size_mm is not None:
+                fcf_style.Size = mm_to_cm(float(fcf_size_mm))  # mm -> Inventor internal cm
+                changes.append(f"FCF.Size={fcf_size_mm}mm")
+
+            for attr, val in (
+                ("MergeSymbol", merge_symbol),
+                ("MergeTolerance", merge_tolerance),
+                ("MergeDatum", merge_datum),
+                ("AlignCellsVertically", align_cells_vertically),
+                ("AttachLeaderToCorner", attach_leader_to_corner),
+            ):
+                if val is not None:
+                    setattr(fcf_style, attr, bool(val))
+                    changes.append(f"FCF.{attr}={bool(val)}")
+
+            if text_style_name:
+                ts_obj = _resolve_style_item(doc, "TextStyles", text_style_name)
+                if ts_obj is None:
+                    raise LookupError(f"TextStyle '{text_style_name}' not found.")
+                fcf_style.TextStyle = ts_obj
+                changes.append(f"FCF.TextStyle={text_style_name}")
+
+            ts_cur = getattr(fcf_style, "TextStyle", None)
+            if ts_cur is not None:
+                if text_height_mm is not None:
+                    ts_cur.FontSize = mm_to_cm(float(text_height_mm))  # mm -> Inventor internal cm
+                    changes.append(f"TextStyle.FontSize={text_height_mm}mm")
+                if text_font is not None and str(text_font).strip():
+                    ts_cur.Font = str(text_font).strip()
+                    changes.append(f"TextStyle.Font={str(text_font).strip()}")
+
+            if leader_style_name:
+                ls_obj = _resolve_style_item(doc, "LeaderStyles", leader_style_name)
+                if ls_obj is None:
+                    raise LookupError(f"LeaderStyle '{leader_style_name}' not found.")
+                fcf_style.LeaderStyle = ls_obj
+                changes.append(f"FCF.LeaderStyle={leader_style_name}")
+
+            ls_cur = getattr(fcf_style, "LeaderStyle", None)
+            if ls_cur is not None:
+                if arrow_enum is not None:
+                    ls_cur.ArrowheadType = arrow_enum
+                    changes.append(f"LeaderStyle.ArrowheadType={arrowhead_type_name(arrow_enum)}")
+                if arrowhead_size_mm is not None:
+                    ls_cur.ArrowheadSize = mm_to_cm(float(arrowhead_size_mm))  # mm -> Inventor internal cm
+                    changes.append(f"LeaderStyle.ArrowheadSize={arrowhead_size_mm}mm")
+
+            # Bind updated/copied FCF style onto ActiveObjectDefaults if requested
+            if (fcf_style_name or copy_fcf_style_as) and active_std is not None:
+                obj_defaults = getattr(active_std, "ActiveObjectDefaults", None)
+                if obj_defaults is not None and hasattr(obj_defaults, "FeatureControlFrameStyle"):
+                    try:
+                        obj_defaults.FeatureControlFrameStyle = fcf_style
+                    except Exception:
+                        pass
+
+    _run_in_transaction(app, doc, "Configure GD&T Style Options", _apply)
+    after = get_gdt_style_options(app, doc, fcf_style_name=target_fcf_name)
+
+    return {
+        "ok": True,
+        "changes_applied": changes,
+        "change_count": len(changes),
+        "before": before,
+        "after": after,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 7. Drawing / Sheet GD&T Annotation Copy & Transfer
+#    (1:1 Parity Closure for sw_gdt_copy.py)
+# ---------------------------------------------------------------------------
+
+
+def _sha256_file_local(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _extract_point_mm(pt: Any) -> list[float] | None:
+    if pt is None:
+        return None
+    try:
+        x_cm, y_cm = float(pt.X), float(pt.Y)
+        if math.isfinite(x_cm) and math.isfinite(y_cm):
+            # Convert Inventor internal cm -> external mm (cm * 10.0)
+            return [round(cm_to_mm(x_cm), 4), round(cm_to_mm(y_cm), 4)]
+    except Exception:
+        return None
+    return None
+
+
+def _extract_leader_points_mm(symbol_obj: Any, fallback_pos_mm: list[float] | None) -> list[list[float]]:
+    pts: list[list[float]] = []
+    leader = getattr(symbol_obj, "Leader", None)
+    all_nodes = getattr(leader, "AllNodes", None) if leader is not None else None
+    if all_nodes is not None:
+        try:
+            for _idx, node in iter_com_collection(all_nodes):
+                p_mm = _extract_point_mm(getattr(node, "Position", None))
+                if p_mm is not None:
+                    pts.append(p_mm)
+        except Exception:
+            pts = []
+    if not pts and fallback_pos_mm is not None:
+        pts = [list(fallback_pos_mm)]
+    return pts
+
+
+def _transform_points_mm(
+    points_mm: Sequence[Sequence[float]],
+    offset_mm: tuple[float, float],
+    scale_factor: float,
+) -> list[list[float]]:
+    dx, dy = offset_mm
+    return [
+        [round(float(p[0]) * scale_factor + dx, 4), round(float(p[1]) * scale_factor + dy, 4)]
+        for p in points_mm
+    ]
+
+
+def _parse_tolerance_number_and_flags(tol_text: str) -> dict[str, Any]:
+    raw = str(tol_text or "").strip()
+    cleaned = re.sub(r"<[^>]+>", "", raw).strip()
+    spherical = cleaned.startswith(("S\u00d8", "S\u00f8", "SØ", "S∅"))
+    diameter = spherical or ("\u00d8" in cleaned or "∅" in cleaned or "\u2300" in cleaned)
+    mc: str | None = None
+    if "\u24c2" in cleaned or "(M)" in cleaned.upper():
+        mc = "M"
+    elif "\u24c1" in cleaned or "(L)" in cleaned.upper():
+        mc = "L"
+    elif "\u24c8" in cleaned or "(S)" in cleaned.upper():
+        mc = "S"
+    free_state = "\u24bb" in cleaned or "(F)" in cleaned.upper()
+    match = re.search(r"\d+(?:[.,]\d+)?", cleaned)
+    val = float(match.group(0).replace(",", ".")) if match else 0.05
+    return {
+        "tolerance_mm": val if val > 0 else 0.05,
+        "diameter_zone": diameter,
+        "spherical_diameter": spherical,
+        "material_condition": mc,
+        "free_state": free_state,
+    }
+
+
+def _extract_sheet_gdt_records(
+    sheet: Any,
+    *,
+    include_fcfs: bool,
+    include_datums: bool,
+    include_surface_textures: bool,
+    include_leader_notes: bool,
+) -> dict[str, list[dict[str, Any]]]:
+    """Read existing GD&T annotations from ``sheet`` in normalized ``mm`` coordinates."""
+    fcfs: list[dict[str, Any]] = []
+    datums: list[dict[str, Any]] = []
+    surfaces: list[dict[str, Any]] = []
+    notes: list[dict[str, Any]] = []
+
+    if include_datums:
+        d_col = getattr(sheet, "DatumIdentifierSymbols", None)
+        if d_col is not None:
+            for _idx, sym in iter_com_collection(d_col):
+                lbl = str(getattr(sym, "Datum", None) or getattr(sym, "DatumIdentifier", None) or "A").strip()
+                pos_mm = _extract_point_mm(getattr(sym, "Position", None)) or [50.0, 50.0]
+                pts_mm = _extract_leader_points_mm(sym, pos_mm)
+                datums.append(
+                    {
+                        "datum_label": lbl,
+                        "leader_points_mm": pts_mm,
+                    }
+                )
+
+    if include_fcfs:
+        f_col = getattr(sheet, "FeatureControlFrames", None)
+        if f_col is not None:
+            for _idx, fcf in iter_com_collection(f_col):
+                pos_mm = _extract_point_mm(getattr(fcf, "Position", None)) or [60.0, 60.0]
+                pts_mm = _extract_leader_points_mm(fcf, pos_mm)
+                rows_col = getattr(fcf, "FeatureControlFrameRows", None)
+                extracted_rows: list[dict[str, Any]] = []
+                if rows_col is not None:
+                    for _ridx, row in iter_com_collection(rows_col):
+                        code = getattr(row, "GeometricCharacteristic", None)
+                        char_name = geometric_characteristic_name(int(code)) if code is not None else "flatness"
+                        parsed = _parse_tolerance_number_and_flags(str(getattr(row, "Tolerance", "") or ""))
+                        d_refs = [
+                            str(d).strip()
+                            for d in (
+                                getattr(row, "DatumOne", ""),
+                                getattr(row, "DatumTwo", ""),
+                                getattr(row, "DatumThree", ""),
+                            )
+                            if str(d or "").strip()
+                        ]
+                        extracted_rows.append(
+                            {
+                                "geometric_characteristic": char_name,
+                                "tolerance_mm": parsed["tolerance_mm"],
+                                "diameter_zone": parsed["diameter_zone"],
+                                "spherical_diameter": parsed["spherical_diameter"],
+                                "material_condition": parsed["material_condition"],
+                                "free_state": parsed["free_state"],
+                                "datum_refs": d_refs,
+                            }
+                        )
+                datum_id = str(getattr(fcf, "DatumIdentifier", "") or "").strip()
+                if not extracted_rows and datum_id and include_datums:
+                    datums.append({"datum_label": datum_id, "leader_points_mm": pts_mm})
+                elif extracted_rows:
+                    fcfs.append(
+                        {
+                            "rows": extracted_rows,
+                            "all_around": bool(getattr(fcf, "AllAroundSymbol", False)),
+                            "datum_identifier": datum_id,
+                            "notes": str(getattr(fcf, "Notes", "") or ""),
+                            "leader_points_mm": pts_mm,
+                        }
+                    )
+
+    if include_surface_textures:
+        s_col = getattr(sheet, "SurfaceTextureSymbols", None)
+        if s_col is not None:
+            for _idx, sym in iter_com_collection(s_col):
+                pos_mm = _extract_point_mm(getattr(sym, "Position", None)) or [70.0, 70.0]
+                pts_mm = _extract_leader_points_mm(sym, pos_mm)
+                raw_max = str(getattr(sym, "MaximumRoughness", "") or "").strip()
+                ra_val: float | None = None
+                rz_val: float | None = None
+                m_num = re.search(r"\d+(?:[.,]\d+)?", raw_max)
+                if m_num:
+                    num = float(m_num.group(0).replace(",", "."))
+                    if "rz" in raw_max.lower():
+                        rz_val = num
+                    else:
+                        ra_val = num
+                raw_type = getattr(sym, "SurfaceTextureType", int(SurfaceTextureTypeEnum.kMaterialRemovalRequiredSurfaceType))
+                surfaces.append(
+                    {
+                        "ra_um": ra_val,
+                        "rz_um": rz_val,
+                        "machining_requirement": surface_texture_type_name(int(raw_type)),
+                        "all_around": bool(getattr(sym, "AllAroundSymbol", False)),
+                        "majority": bool(getattr(sym, "Majority", False)),
+                        "production_method": str(getattr(sym, "ProductionMethod", "") or ""),
+                        "sampling_length": str(getattr(sym, "SamplingLength", "") or ""),
+                        "machining_allowance": str(getattr(sym, "MachiningAllowance", "") or ""),
+                        "leader_points_mm": pts_mm,
+                    }
+                )
+
+    if include_leader_notes:
+        dn = getattr(sheet, "DrawingNotes", None)
+        ln_col = getattr(dn, "LeaderNotes", None) if dn is not None else None
+        if ln_col is not None:
+            for _idx, note in iter_com_collection(ln_col):
+                txt = str(getattr(note, "Text", "") or "").strip()
+                if not txt:
+                    continue
+                pos_mm = _extract_point_mm(getattr(note, "Position", None)) or [80.0, 80.0]
+                pts_mm = _extract_leader_points_mm(note, pos_mm)
+                notes.append({"text": txt, "leader_points_mm": pts_mm})
+
+    return {
+        "datums": datums,
+        "feature_control_frames": fcfs,
+        "surface_textures": surfaces,
+        "leader_notes": notes,
+    }
+
+
+def copy_gdt_annotations(
+    app: Any,
+    source_doc: Any = None,
+    target_doc: Any = None,
+    *,
+    source_sheet_name: str | None = None,
+    target_sheet_name: str | None = None,
+    include_fcfs: bool = True,
+    include_datums: bool = True,
+    include_surface_textures: bool = True,
+    include_leader_notes: bool = False,
+    offset_mm: Sequence[float] = (0.0, 0.0),
+    scale_factor: float = 1.0,
+    output_copy_path: str | Path | None = None,
+    overwrite: bool = False,
+    dry_run: bool = False,
+    workspace_root: str | Path | None = None,
+) -> dict[str, Any]:
+    """Copy/transfer GD&T annotations between drawing sheets/documents or into an isolated ``.idw`` copy.
+
+    Provides 1-to-1 functional parity with ``sw_gdt_copy.py`` plus native sheet-to-sheet
+    transfer in Autodesk Inventor:
+    - Extracts FCFs, datum identifiers, surface texture symbols, and optional leader notes
+      from ``source_sheet`` (converting internal ``cm -> mm``).
+    - Applies optional ``offset_mm=(dx, dy)`` and ``scale_factor``.
+    - When ``dry_run=True``: returns the complete extracted & transformed transfer plan
+      without mutating any sheet or disk file.
+    - When ``output_copy_path`` is set (and ``target_doc is None``): copies the source
+      ``.idw`` strictly inside ``CAD-Workspace\\Inventor``, verifies source SHA-256
+      immutability, opens the copy, applies annotations, saves, and re-verifies source hash.
+    """
+    src_doc = _require_drawing_document(app, source_doc)
+    src_sheet = _resolve_sheet(src_doc, sheet_name=source_sheet_name)
+
+    ox, oy = _validate_point_mm(offset_mm, "offset_mm")
+    if isinstance(scale_factor, bool) or not isinstance(scale_factor, (int, float)) or not math.isfinite(float(scale_factor)) or float(scale_factor) <= 0:
+        raise ValueError(f"scale_factor must be finite and > 0; got {scale_factor!r}.")
+    sf = float(scale_factor)
+
+    extracted = _extract_sheet_gdt_records(
+        src_sheet,
+        include_fcfs=include_fcfs,
+        include_datums=include_datums,
+        include_surface_textures=include_surface_textures,
+        include_leader_notes=include_leader_notes,
+    )
+
+    transformed: dict[str, list[dict[str, Any]]] = {}
+    for category, items in extracted.items():
+        transformed[category] = [
+            {
+                **item,
+                "leader_points_mm": _transform_points_mm(item["leader_points_mm"], (ox, oy), sf),
+            }
+            for item in items
+        ]
+
+    total_planned = sum(len(v) for v in transformed.values())
+
+    resolved_copy_path: Path | None = None
+    if output_copy_path is not None and str(output_copy_path).strip():
+        ws_root = (
+            Path(workspace_root).expanduser().resolve()
+            if workspace_root is not None
+            else get_cad_workspace_root()
+        )
+        raw_out = Path(os.path.expandvars(str(output_copy_path))).expanduser()
+        resolved_copy_path = ensure_inside_cad_workspace(raw_out, workspace_root=ws_root)
+        if resolved_copy_path.suffix.casefold() not in {".idw", ".dwg"}:
+            raise ValueError("output_copy_path must end in .idw or .dwg.")
+
+    if dry_run:
+        return {
+            "ok": True,
+            "dry_run": True,
+            "source_document": str(getattr(src_doc, "DisplayName", "") or ""),
+            "source_sheet": str(getattr(src_sheet, "Name", "") or ""),
+            "target_sheet": target_sheet_name or str(getattr(src_sheet, "Name", "") or ""),
+            "output_copy_path": str(resolved_copy_path) if resolved_copy_path else None,
+            "offset_mm": [ox, oy],
+            "scale_factor": sf,
+            "total_planned": total_planned,
+            "counts": {k: len(v) for k, v in transformed.items()},
+            "plan": transformed,
+        }
+
+    # Mode A: Isolated drawing copy (sw_gdt_copy.py parity — source file remains immutable)
+    source_hash_before: str | None = None
+    source_disk_path: Path | None = None
+    opened_copy = False
+    dst_doc = target_doc
+
+    if resolved_copy_path is not None and dst_doc is None:
+        src_full = str(getattr(src_doc, "FullFileName", "") or "").strip()
+        if not src_full or not Path(src_full).is_file():
+            raise ValueError(
+                "Source DrawingDocument must be saved to disk before creating an isolated GD&T copy."
+            )
+        source_disk_path = Path(src_full).resolve()
+        if resolved_copy_path.exists() and not overwrite:
+            raise FileExistsError(
+                f"Isolated drawing copy path already exists and overwrite=False: {resolved_copy_path}"
+            )
+        source_hash_before = _sha256_file_local(source_disk_path)
+        resolved_copy_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source_disk_path, resolved_copy_path)
+        if _sha256_file_local(resolved_copy_path) != source_hash_before:
+            raise RuntimeError("Isolated drawing copy SHA-256 verification failed.")
+        with silent_operation(app):
+            dst_doc = app.Documents.Open(str(resolved_copy_path), False)
+        opened_copy = True
+    elif dst_doc is None:
+        dst_doc = src_doc
+
+    try:
+        dst_sheet = _resolve_sheet(dst_doc, sheet_name=target_sheet_name)
+        dst_sheet_name = str(getattr(dst_sheet, "Name", "") or "")
+        applied = apply_gdt_annotations(
+            app,
+            dst_doc,
+            transformed,
+            sheet_name=dst_sheet_name,
+            strict_datum_check=False,
+        )
+        copy_sha256: str | None = None
+        if opened_copy and resolved_copy_path is not None:
+            update2 = getattr(dst_doc, "Update2", None)
+            if callable(update2):
+                update2(True)
+            with silent_operation(app):
+                dst_doc.Save()
+            copy_sha256 = _sha256_file_local(resolved_copy_path)
+            if source_disk_path is not None and source_hash_before is not None:
+                if _sha256_file_local(source_disk_path) != source_hash_before:
+                    raise RuntimeError("Source drawing file changed unexpectedly during isolated GD&T copy.")
+    finally:
+        if opened_copy and dst_doc is not None:
+            close_fn = getattr(dst_doc, "Close", None)
+            if callable(close_fn):
+                try:
+                    close_fn(True)
+                except Exception:
+                    pass
+
+    return {
+        "ok": bool(applied.get("ok")),
+        "dry_run": False,
+        "source_document": str(getattr(src_doc, "DisplayName", "") or ""),
+        "source_sheet": str(getattr(src_sheet, "Name", "") or ""),
+        "target_document": str(getattr(dst_doc, "DisplayName", "") or ""),
+        "target_sheet": dst_sheet_name,
+        "output_copy_path": str(resolved_copy_path) if resolved_copy_path else None,
+        "output_copy_sha256": copy_sha256,
+        "source_sha256_unchanged": True if source_hash_before is not None else None,
+        "offset_mm": [ox, oy],
+        "scale_factor": sf,
+        "total_copied": applied.get("total_created", 0),
+        "counts": applied.get("counts", {}),
+        "symbols": applied.get("symbols", []),
+        "warnings": applied.get("warnings", []),
     }

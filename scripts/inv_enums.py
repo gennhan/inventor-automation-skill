@@ -1182,6 +1182,162 @@ class SheetMetalPropertyEnum(IntEnum):
     kSheetMetalFlatPatternArea = 78851
 
 
+# ---------------------------------------------------------------------------
+# Phase 3B-1 Delivery, Reference, Weldment & GD&T Style Enums (TypeLib verified)
+# ---------------------------------------------------------------------------
+
+
+class ReferenceStatusEnum(IntEnum):
+    """Autodesk Inventor ReferenceStatusEnum values for ReferencedFileDescriptor (TypeLib verified)."""
+
+    kUnknownReference = 49665
+    kUpToDateReference = 49666
+    kOutOfDateReference = 49667
+    kMissingReference = 49668
+    kReplacedReference = 49669
+
+
+class FileTypeEnum(IntEnum):
+    """Autodesk Inventor FileTypeEnum values for FileDescriptor.ReferencedFileType (TypeLib verified)."""
+
+    kUnknownFileType = 56321
+    kPartFileType = 56322
+    kAssemblyFileType = 56323
+    kDrawingFileType = 56324
+    kPresentationFileType = 56325
+    kDesignElementFileType = 56326
+    kForeignFileType = 56327
+    kAssociativeCADFileType = 56328
+
+
+class FileOwnershipEnum(IntEnum):
+    """Autodesk Inventor FileOwnershipEnum values (TypeLib verified)."""
+
+    kNoOwnership = 68609
+    kSaveOwnership = 68610
+    kExclusiveOwnership = 68611
+
+
+class WeldmentFeatureGroupEnum(IntEnum):
+    """Autodesk Inventor WeldmentFeatureGroupEnum values (TypeLib verified)."""
+
+    kAssemblyFeatureGroup = 35073
+    kPreperationsFeatureGroup = 35074
+    kPreparationsFeatureGroup = 35074
+    kWeldsFeatureGroup = 35075
+    kMachiningFeatureGroup = 35076
+
+
+class WeldmentStateEnum(IntEnum):
+    """Autodesk Inventor WeldmentStateEnum values (TypeLib verified)."""
+
+    kAssemblyWeldmentState = 80897
+    kMachiningWeldmentState = 80898
+    kWeldsWeldmentState = 80899
+    kPreparationsWeldmentState = 80900
+
+
+class SweepTypeEnum(IntEnum):
+    """Autodesk Inventor SweepTypeEnum values for SweepFeatures.CreateSweepDefinition (TypeLib verified)."""
+
+    kPathSweepType = 104449
+    kPathAndGuidRailSweepType = 104450
+    kPathAndGuidSurfaceSweepType = 104451
+    kPathAndSectionTwistSweepType = 104452
+
+
+class SweepDefinitionTypeEnum(IntEnum):
+    """Autodesk Inventor SweepDefinitionTypeEnum values (TypeLib verified)."""
+
+    kPathSweepDef = 59137
+    kPathAndGuideRailSweepDef = 59138
+    kPathAndGuideSurfaceSweepDef = 59139
+    kPathAndSectionTwistsSweepDef = 59140
+
+
+class SweepProfileOrientationEnum(IntEnum):
+    """Autodesk Inventor SweepProfileOrientationEnum values (TypeLib verified)."""
+
+    kNormalToPath = 59649
+    kParallelToOriginalProfile = 59650
+    kAlignToVector = 59651
+
+
+class SweepProfileScalingEnum(IntEnum):
+    """Autodesk Inventor SweepProfileScalingEnum values (TypeLib verified)."""
+
+    kXYProfileScaling = 59393
+    kXProfileScaling = 59394
+    kNoProfileScaling = 59395
+
+
+class LineTypeEnum(IntEnum):
+    """Autodesk Inventor LineTypeEnum values for LeaderStyle and DimensionStyle (TypeLib verified)."""
+
+    kContinuousLineType = 37633
+    kDashedLineType = 37634
+    kLongDashedDoubleDottedLineType = 37635
+    kDottedLineType = 37636
+    kDoubleDashedChainLineType = 37637
+    kDashDottedLineType = 37638
+    kDoubleDashDoubleDottedLineType = 37639
+    kDoubleDashedTripleDottedLineType = 37640
+    kDashedHiddenLineType = 37641
+    kLongDashDottedLineType = 37642
+    kLongDashTripleDottedLineType = 37643
+    kChainLineType = 37644
+    kDashedDoubleDottedLineType = 37645
+    kDoubleDashedDottedLineType = 37646
+    kDashedTripleDottedLineType = 37647
+    kDefaultLineType = 37648
+    kCustomLineType = 37649
+
+
+class FeatureControlFrameAdditionalSymbolsEnum(IntEnum):
+    """Autodesk Inventor FeatureControlFrameAdditionalSymbolsEnum values (TypeLib verified)."""
+
+    kTOver2 = 107009
+    kDegree = 107010
+    kPlusMinus = 107011
+    kSection = 107012
+    kOpeningQuote = 107013
+    kClosingQuote = 107014
+    kNumero = 107015
+    kSlopeLeft = 107016
+    kSlopeRight = 107017
+    kTaperLeft = 107018
+    kTaperRight = 107019
+    kCommonZone = 107020
+    kMinorDiameter = 107021
+    kMajorDiameter = 107022
+    kPitchDiameter = 107023
+    kLineElement = 107024
+    kNotConvex = 107025
+    kUnequallyDisposedToleranceZone = 107026
+    kAnyCrossSection = 107027
+    kAnyLongitudinalSection = 107028
+    kContactingFeature = 107029
+    kVariableDistance = 107030
+    kPointSymbol = 107031
+    kStraightLine = 107032
+    kPlaneSymbol = 107033
+    kOrientationConstraintOnly = 107034
+    kTwoPointSize = 107035
+    kLocalSizeDefinedByASphere = 107036
+    kLeastSquaresAssociationCriterion = 107037
+    kMaximumInscribedAssociationCriterion = 107038
+    kMinimumCircumscribedAssociationCriterion = 107039
+    kCircumferenceDiameter = 107040
+    kAreaDiameter = 107041
+    kVolumeDiameter = 107042
+    kMaximumSize = 107043
+    kMinimumSize = 107044
+    kAverageSize = 107045
+    kMedianSize = 107046
+    kMidRangeSize = 107047
+    kRangeOfSizes = 107048
+
+
 class ObjectTypeEnum(IntEnum):
     """Verified subset of Autodesk Inventor ObjectTypeEnum values for B-Rep, Sketch & Part Features."""
 
@@ -1394,6 +1550,30 @@ class ObjectTypeEnum(IntEnum):
     kUnfoldFeatureObject = 151016448
     kRefoldFeatureObject = 151017216
     kRipFeatureObject = 151020032
+
+    # File descriptors, Weldments, Sweeps & GD&T styles (Phase 3B-1, TypeLib verified)
+    kReferencedFileDescriptorObject = 50337536
+    kReferencedFileDescriptorsObject = 50337792
+    kFileDescriptorsEnumeratorObject = 50407424
+    kFileDescriptorObject = 50407680
+    kSweepFeatureObject = 83916288
+    kSweepFeaturesObject = 83916544
+    kSweepDefinitionObject = 83973632
+    kPathSweepDefObject = 83973888
+    kWeldsComponentDefinitionObject = 100670208
+    kWeldsObject = 100671744
+    kWeldBeadsObject = 100672000
+    kCosmeticWeldsObject = 100672256
+    kWeldObject = 100672512
+    kWeldBeadObject = 100672768
+    kCosmeticWeldObject = 100673024
+    kWeldmentComponentDefinitionObject = 100673280
+    kMachiningObject = 100698880
+    kPreparationsObject = 100699136
+    kCosmeticWeldDefinitionObject = 100708352
+    kDrawingStandardStyleObject = 117454080
+    kLeaderStyleObject = 117480448
+    kFeatureControlFrameStyleObject = 117481472
 
 
 # Top-level aliases for convenient direct imports
@@ -1997,6 +2177,14 @@ def balloon_type_name(code: int) -> str:
 MODELING_PART_SUBTYPE_GUID = "{4D29B490-49B2-11D0-93C3-7E0706000000}"
 SHEET_METAL_SUBTYPE_GUID = "{9C464203-9BAE-11D3-8BAD-0060B0CE6BB4}"
 ASSEMBLY_SUBTYPE_GUID = "{E60F81E1-49B3-11D0-93C3-7E0706000000}"
+WELDMENT_ASSEMBLY_SUBTYPE_GUID = "{28EC8354-9024-440F-A8A2-0E0E55D635B0}"
+
+# Pack & Go COM Library & Apprentice Server GUIDs (Inventor 2021 DTPackAndGo.tlb / DTInterop.dll verified)
+PACK_AND_GO_TYPELIB_GUID = "{323DC6C3-1D31-4AD0-8FF3-5926D63DF6C7}"
+PACK_AND_GO_COMPONENT_CLSID = "{F2D4F4E5-EEA1-46FF-A83B-A270C92DAE4B}"
+PACK_AND_GO_CLSID = "{FD703B01-4362-423E-9BDB-91BDCB16C1C9}"
+APPRENTICE_SERVER_PROGID = "Inventor.ApprenticeServer"
+APPRENTICE_SERVER_CLSID = "{C343ED84-A129-11D3-B799-0060B0F159EF}"
 
 BOM_STRUCTURE_NAMES: dict[int, str] = {
     int(BOMStructureEnum.kDefaultBOMStructure): "default",
@@ -2101,3 +2289,116 @@ def corner_relief_shape_name(code: int) -> str:
 def hem_type_name(code: int) -> str:
     """Return a normalized lowercase label for a HemTypeEnum integer."""
     return HEM_TYPE_NAMES.get(int(code), f"unknown({code})")
+
+
+REFERENCE_STATUS_NAMES: dict[int, str] = {
+    int(ReferenceStatusEnum.kUnknownReference): "unknown",
+    int(ReferenceStatusEnum.kUpToDateReference): "up_to_date",
+    int(ReferenceStatusEnum.kOutOfDateReference): "out_of_date",
+    int(ReferenceStatusEnum.kMissingReference): "missing",
+    int(ReferenceStatusEnum.kReplacedReference): "replaced",
+}
+
+FILE_TYPE_NAMES: dict[int, str] = {
+    int(FileTypeEnum.kUnknownFileType): "unknown",
+    int(FileTypeEnum.kPartFileType): "part",
+    int(FileTypeEnum.kAssemblyFileType): "assembly",
+    int(FileTypeEnum.kDrawingFileType): "drawing",
+    int(FileTypeEnum.kPresentationFileType): "presentation",
+    int(FileTypeEnum.kDesignElementFileType): "design_element",
+    int(FileTypeEnum.kForeignFileType): "foreign",
+    int(FileTypeEnum.kAssociativeCADFileType): "associative_cad",
+}
+
+WELDMENT_STATE_NAMES: dict[int, str] = {
+    int(WeldmentStateEnum.kAssemblyWeldmentState): "assembly",
+    int(WeldmentStateEnum.kPreparationsWeldmentState): "preparations",
+    int(WeldmentStateEnum.kWeldsWeldmentState): "welds",
+    int(WeldmentStateEnum.kMachiningWeldmentState): "machining",
+}
+
+WELDMENT_FEATURE_GROUP_NAMES: dict[int, str] = {
+    int(WeldmentFeatureGroupEnum.kAssemblyFeatureGroup): "assembly",
+    int(WeldmentFeatureGroupEnum.kPreparationsFeatureGroup): "preparations",
+    int(WeldmentFeatureGroupEnum.kWeldsFeatureGroup): "welds",
+    int(WeldmentFeatureGroupEnum.kMachiningFeatureGroup): "machining",
+}
+
+DRAFTING_STANDARD_NAMES: dict[int, str] = {
+    int(DraftingStandardEnum.kDefault_DraftingStandard): "default",
+    int(DraftingStandardEnum.kOther_DraftingStandard): "other",
+    int(DraftingStandardEnum.kANSI_DraftingStandard): "ANSI",
+    int(DraftingStandardEnum.kBSI_DraftingStandard): "BSI",
+    int(DraftingStandardEnum.kDIN_DraftingStandard): "DIN",
+    int(DraftingStandardEnum.kGB_DraftingStandard): "GB",
+    int(DraftingStandardEnum.kISO_DraftingStandard): "ISO",
+    int(DraftingStandardEnum.kJIS_DraftingStandard): "JIS",
+    int(DraftingStandardEnum.kGOST_DraftingStandard): "GOST",
+    int(DraftingStandardEnum.kLegacyBSI_DraftingStandard): "legacy_BSI",
+    int(DraftingStandardEnum.kLegacyDIN_DraftingStandard): "legacy_DIN",
+    int(DraftingStandardEnum.kLegacyGB_DraftingStandard): "legacy_GB",
+    int(DraftingStandardEnum.kLegacyISO_DraftingStandard): "legacy_ISO",
+    int(DraftingStandardEnum.kLegacyJIS_DraftingStandard): "legacy_JIS",
+}
+
+DECIMAL_MARKER_NAMES: dict[int, str] = {
+    int(DecimalMarkerTypeEnum.kPeriodDecimalMarker): "period",
+    int(DecimalMarkerTypeEnum.kCommaDecimalMarker): "comma",
+}
+
+ARROWHEAD_TYPE_NAMES: dict[int, str] = {
+    int(ArrowheadTypeEnum.kAsStyleArrowheadType): "as_style",
+    int(ArrowheadTypeEnum.kOpenArrowheadType): "open",
+    int(ArrowheadTypeEnum.kBlankArrowheadType): "blank",
+    int(ArrowheadTypeEnum.kClosedArrowheadType): "closed",
+    int(ArrowheadTypeEnum.kFilledArrowheadType): "filled",
+    int(ArrowheadTypeEnum.kHalf1FilledArrowheadType): "half1_filled",
+    int(ArrowheadTypeEnum.kHalf2FilledArrowheadType): "half2_filled",
+    int(ArrowheadTypeEnum.kFlaredArrowheadType): "flared",
+    int(ArrowheadTypeEnum.kCircleArrowheadType): "circle",
+    int(ArrowheadTypeEnum.kNoneArrowheadType): "none",
+    int(ArrowheadTypeEnum.kSmallDotArrowheadType): "small_dot",
+    int(ArrowheadTypeEnum.kLargeDotArrowheadType): "large_dot",
+    int(ArrowheadTypeEnum.kObliqueArrowheadType): "oblique",
+    int(ArrowheadTypeEnum.kOriginArrowheadType): "origin",
+    int(ArrowheadTypeEnum.kThickLineArrowheadType): "thick_line",
+    int(ArrowheadTypeEnum.kDatum60BlankArrowheadType): "datum_blank",
+    int(ArrowheadTypeEnum.kDatum60FilledArrowheadType): "datum_filled",
+    int(ArrowheadTypeEnum.kDatum45BlankArrowheadType): "datum45_blank",
+    int(ArrowheadTypeEnum.kDatum45FilledArrowheadType): "datum45_filled",
+}
+
+
+def reference_status_name(code: int) -> str:
+    """Return a normalized lowercase label for a ReferenceStatusEnum integer."""
+    return REFERENCE_STATUS_NAMES.get(int(code), f"unknown({code})")
+
+
+def file_type_name(code: int) -> str:
+    """Return a normalized lowercase label for a FileTypeEnum integer."""
+    return FILE_TYPE_NAMES.get(int(code), f"unknown({code})")
+
+
+def weldment_state_name(code: int) -> str:
+    """Return a normalized lowercase label for a WeldmentStateEnum integer."""
+    return WELDMENT_STATE_NAMES.get(int(code), f"unknown({code})")
+
+
+def weldment_feature_group_name(code: int) -> str:
+    """Return a normalized lowercase label for a WeldmentFeatureGroupEnum integer."""
+    return WELDMENT_FEATURE_GROUP_NAMES.get(int(code), f"unknown({code})")
+
+
+def drafting_standard_name(code: int) -> str:
+    """Return a display label for a DraftingStandardEnum integer."""
+    return DRAFTING_STANDARD_NAMES.get(int(code), f"unknown({code})")
+
+
+def decimal_marker_name(code: int) -> str:
+    """Return 'period' or 'comma' for a DecimalMarkerTypeEnum integer."""
+    return DECIMAL_MARKER_NAMES.get(int(code), f"unknown({code})")
+
+
+def arrowhead_type_name(code: int) -> str:
+    """Return a normalized lowercase label for an ArrowheadTypeEnum integer."""
+    return ARROWHEAD_TYPE_NAMES.get(int(code), f"unknown({code})")

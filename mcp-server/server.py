@@ -164,6 +164,9 @@ from inv_gdt_annotation import (  # noqa: E402
     add_leader_note,
     add_surface_texture_symbol,
     apply_gdt_annotations,
+    configure_gdt_style_options,
+    copy_gdt_annotations,
+    get_gdt_style_options,
 )
 from inv_tolerance_extract import (  # noqa: E402
     build_tolerance_summary,
@@ -222,6 +225,27 @@ from inv_sheet_metal import (  # noqa: E402
     refold_bends,
     sheet_metal_evidence,
     unfold_bends,
+)
+from inv_delivery import (  # noqa: E402
+    build_release_package,
+    export_assembly_bom_csv,
+    pack_and_go,
+    replace_bom_view,
+)
+from inv_file_rename import (  # noqa: E402
+    build_assembly_rename_plan,
+    collect_property_entries,
+    plan_renames,
+    rename_copy_assembly,
+    rename_copy_parts,
+    template_fields,
+)
+from inv_weldment import (  # noqa: E402
+    create_structural_member,
+    create_weldment_assembly,
+    export_cut_list_csv,
+    extract_cut_list,
+    inspect_weldment,
 )
 
 
@@ -3764,6 +3788,447 @@ def inv_inspect_sheet_metal() -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# Phase 3B-1 Handlers: Delivery/Pack-and-Go, Safe File Rename, Weldments & GD&T Parity
+# ---------------------------------------------------------------------------
+
+
+def inv_pack_and_go(
+    output_dir: str,
+    include_drawings: bool = True,
+    include_libraries: bool = True,
+    include_suppressed: bool = False,
+    skip_styles: bool = True,
+    skip_templates: bool = True,
+    flatten: bool = False,
+    create_zip: bool = False,
+    overwrite: bool = False,
+    fallback_policy: str = "stage_dependencies",
+) -> dict[str, Any]:
+    """Execute Inventor Pack & Go (or deterministic staged fallback) inside CAD-Workspace\\Inventor."""
+    ws_root = default_workspace_root()
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = getattr(app, "ActiveDocument", None)
+        if doc is None:
+            raise RuntimeError("No active Autodesk Inventor document is open for Pack & Go.")
+        return pack_and_go(
+            app,
+            doc,
+            output_dir,
+            include_drawings=include_drawings,
+            include_libraries=include_libraries,
+            include_suppressed=include_suppressed,
+            skip_styles=skip_styles,
+            skip_templates=skip_templates,
+            flatten=flatten,
+            create_zip=create_zip,
+            overwrite=overwrite,
+            fallback_policy=fallback_policy,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, "success": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_export_assembly_bom(
+    output_path: str,
+    include_excluded: bool = False,
+    view_type: str = "structured",
+    overwrite: bool = False,
+) -> dict[str, Any]:
+    """Export a reviewed UTF-8-SIG assembly BOM CSV strictly inside CAD-Workspace\\Inventor."""
+    ws_root = default_workspace_root()
+    try:
+        app = connect_inventor(allow_launch=False)
+        asm_doc, _comp_def = get_active_assembly_document(app)
+        return export_assembly_bom_csv(
+            asm_doc,
+            output_path,
+            include_excluded=include_excluded,
+            view_type=view_type,
+            overwrite=overwrite,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, "success": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_build_release_package(
+    output_dir: str,
+    export_step: bool = True,
+    step_protocol: str = "AP214",
+    export_pdf: bool = True,
+    export_dxf: bool = False,
+    export_dwg: bool = False,
+    export_sheet_metal_flat_dxf: bool = True,
+    include_pack_and_go: bool = True,
+    include_drawings: bool = True,
+    include_libraries: bool = True,
+    include_suppressed: bool = False,
+    flatten: bool = False,
+    create_zip: bool = False,
+    export_bom_csv: bool = True,
+    overwrite: bool = False,
+    fallback_policy: str = "stage_dependencies",
+) -> dict[str, Any]:
+    """Build a full manufacturing release package (Pack & Go, neutrals, BOM, delivery_manifest.json)."""
+    ws_root = default_workspace_root()
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = getattr(app, "ActiveDocument", None)
+        if doc is None:
+            raise RuntimeError("No active Autodesk Inventor document is open for release packaging.")
+        return build_release_package(
+            app,
+            doc,
+            output_dir,
+            export_step_file=export_step,
+            step_protocol=step_protocol,
+            export_pdf_file=export_pdf,
+            export_dxf_file=export_dxf,
+            export_dwg_file=export_dwg,
+            export_sheet_metal_flat_dxf=export_sheet_metal_flat_dxf,
+            include_pack_and_go=include_pack_and_go,
+            include_drawings=include_drawings,
+            include_libraries=include_libraries,
+            include_suppressed=include_suppressed,
+            flatten=flatten,
+            create_zip=create_zip,
+            export_bom_csv=export_bom_csv,
+            overwrite=overwrite,
+            fallback_policy=fallback_policy,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_replace_bom_view(
+    source_view_name: str = "Structured",
+    target_view_name: str | None = None,
+    target_view_type: str = "parts_only",
+    options: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Version-gated (Major >= 31) BOMView replacement; returns clean capability_gap on Major 25."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        return replace_bom_view(
+            app,
+            None,
+            source_view_name=source_view_name,
+            target_view_name=target_view_name,
+            target_view_type=target_view_type,
+            options=options,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_plan_file_rename(
+    folder: str | None = None,
+    root_assembly: str | None = None,
+    entries: list[dict[str, Any]] | None = None,
+    template: str | None = None,
+    prefix: str = "",
+    suffix: str = "",
+    mapping: dict[str, str] | None = None,
+    output_dir: str | None = None,
+    include_drawings: bool = True,
+    overwrite: bool = False,
+) -> dict[str, Any]:
+    """Read-only rename/copy preview supporting {Property} templates, prefix/suffix, and assembly trees."""
+    try:
+        if root_assembly and str(root_assembly).strip():
+            app = connect_inventor(allow_launch=False)
+            return build_assembly_rename_plan(
+                app,
+                root_assembly,
+                output_dir=output_dir,
+                prefix=prefix,
+                suffix=suffix,
+                mapping=mapping,
+                template=template,
+                include_drawings=include_drawings,
+                overwrite=overwrite,
+            )
+
+        if entries is not None:
+            resolved_entries = entries
+        elif folder and str(folder).strip():
+            props = template_fields(template) if template else []
+            app = connect_inventor(allow_launch=False) if props else None
+            resolved_entries = collect_property_entries(app, folder, props)
+        else:
+            raise ValueError("Provide either root_assembly, folder, or entries for inv_plan_file_rename.")
+
+        plans = plan_renames(
+            resolved_entries,
+            template=template,
+            prefix=prefix,
+            suffix=suffix,
+            mapping=mapping,
+            output_dir=output_dir,
+            overwrite=overwrite,
+        )
+        blocked = [p for p in plans if p.get("status") == "blocked"]
+        return {
+            "ok": not blocked,
+            "dry_run": True,
+            "status": "planned" if not blocked else "blocked",
+            "count": len(plans),
+            "blocked_count": len(blocked),
+            "plans": plans,
+            "review_required": True,
+        }
+    except Exception as exc:
+        return {"ok": False, "status": "blocked", **classify_session_error(exc)}
+
+
+def inv_rename_copy_parts(
+    plans: list[dict[str, Any]],
+    output_dir: str,
+    dry_run: bool = False,
+    sync_part_number: bool = False,
+    verify_geometry: bool = True,
+    overwrite: bool = False,
+) -> dict[str, Any]:
+    """Copy and rename .ipt parts inside CAD-Workspace\\Inventor with SHA-256 & geometry verification."""
+    ws_root = default_workspace_root()
+    try:
+        app = None if dry_run else (connect_inventor(allow_launch=False) if (verify_geometry or sync_part_number) else None)
+        return rename_copy_parts(
+            app,
+            plans,
+            output_dir,
+            dry_run=dry_run,
+            sync_part_number=sync_part_number,
+            verify_geometry=verify_geometry,
+            overwrite=overwrite,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_rename_copy_assembly(
+    root_assembly: str,
+    plans: list[dict[str, Any]],
+    output_dir: str,
+    dry_run: bool = False,
+    sync_part_number: bool = False,
+    include_drawings: bool = True,
+    overwrite: bool = False,
+) -> dict[str, Any]:
+    """Reference-safe assembly tree clone/rename (.iam + child .ipt/.iam + .idw) inside CAD-Workspace\\Inventor."""
+    ws_root = default_workspace_root()
+    try:
+        app = connect_inventor(allow_launch=False)
+        return rename_copy_assembly(
+            app,
+            root_assembly,
+            plans,
+            output_dir,
+            dry_run=dry_run,
+            sync_part_number=sync_part_number,
+            include_drawings=include_drawings,
+            overwrite=overwrite,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_create_weldment(
+    convert_active: bool = False,
+    template_path: str | None = None,
+    weld_bead_material: str | None = None,
+    create_visible: bool = True,
+) -> dict[str, Any]:
+    """Create a new Metric Weldment .iam or convert the active assembly via Weldment SubType GUID."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        _doc, meta = create_weldment_assembly(
+            app,
+            template_path=template_path,
+            convert_active=convert_active,
+            weld_bead_material=weld_bead_material,
+            create_visible=create_visible,
+        )
+        return meta
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_add_structural_member(
+    profile_type: str,
+    dimensions_mm: dict[str, Any],
+    segments_mm: list[dict[str, Any]],
+    miter_start_deg: float = 0.0,
+    miter_end_deg: float = 0.0,
+    trim_type: str = "miter",
+    material_name: str | None = None,
+    member_name: str | None = None,
+    output_dir: str | None = None,
+    place_in_assembly: bool = True,
+) -> dict[str, Any]:
+    """Generate parametric structural frame members (tube/pipe/angle/channel/I-beam) along 3D segments (mm -> cm)."""
+    ws_root = default_workspace_root()
+    try:
+        app = connect_inventor(allow_launch=False)
+        return create_structural_member(
+            app,
+            None,
+            profile_type=profile_type,
+            dimensions_mm=dimensions_mm,
+            segments_mm=segments_mm,
+            miter_start_deg=miter_start_deg,
+            miter_end_deg=miter_end_deg,
+            trim_type=trim_type,
+            material_name=material_name,
+            member_name=member_name,
+            output_dir=output_dir,
+            place_in_assembly=place_in_assembly,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_extract_cut_list(
+    group_identical: bool = True,
+    csv_output_path: str | None = None,
+    overwrite: bool = False,
+) -> dict[str, Any]:
+    """Extract grouped weldment cut-list (profile, length mm, miters, material, qty, mass) with optional CSV."""
+    ws_root = default_workspace_root()
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = getattr(app, "ActiveDocument", None)
+        if doc is None:
+            raise RuntimeError("No active Autodesk Inventor document is open for cut-list extraction.")
+        result = extract_cut_list(doc, group_identical=group_identical)
+        if result.get("ok") and csv_output_path and str(csv_output_path).strip():
+            result["csv_export"] = export_cut_list_csv(
+                result,
+                csv_output_path.strip(),
+                overwrite=overwrite,
+                workspace_root=ws_root,
+            )
+        return result
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_inspect_weldment() -> dict[str, Any]:
+    """Read-only weldment audit inspecting Welds (WeldBeads/CosmeticWelds), Preparations, Machining, and cut-list."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        doc = getattr(app, "ActiveDocument", None)
+        if doc is None:
+            raise RuntimeError("No active Autodesk Inventor document is open for weldment inspection.")
+        return inspect_weldment(doc)
+    except Exception as exc:
+        return {"ok": False, "status": "blocked", **classify_session_error(exc)}
+
+
+def inv_get_gdt_style_options(
+    fcf_style_name: str | None = None,
+) -> dict[str, Any]:
+    """Read-only inspection of document-level GD&T & drafting style options on the active DrawingDocument."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        return get_gdt_style_options(app, None, fcf_style_name=fcf_style_name)
+    except Exception as exc:
+        return {"ok": False, "status": "blocked", **classify_session_error(exc)}
+
+
+def inv_configure_gdt_style_options(
+    standard_style_name: str | None = None,
+    first_angle_projection: bool | None = None,
+    decimal_marker: str | None = None,
+    fcf_style_name: str | None = None,
+    copy_fcf_style_as: str | None = None,
+    text_style_name: str | None = None,
+    text_height_mm: float | None = None,
+    text_font: str | None = None,
+    leader_style_name: str | None = None,
+    arrowhead_type: str | None = None,
+    arrowhead_size_mm: float | None = None,
+    fcf_size_mm: float | None = None,
+    merge_symbol: bool | None = None,
+    merge_tolerance: bool | None = None,
+    merge_datum: bool | None = None,
+    align_cells_vertically: bool | None = None,
+    attach_leader_to_corner: bool | None = None,
+) -> dict[str, Any]:
+    """Update document-level GD&T & drafting style options on the active DrawingDocument (mm -> cm)."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        return configure_gdt_style_options(
+            app,
+            None,
+            standard_style_name=standard_style_name,
+            first_angle_projection=first_angle_projection,
+            decimal_marker=decimal_marker,
+            fcf_style_name=fcf_style_name,
+            copy_fcf_style_as=copy_fcf_style_as,
+            text_style_name=text_style_name,
+            text_height_mm=text_height_mm,
+            text_font=text_font,
+            leader_style_name=leader_style_name,
+            arrowhead_type=arrowhead_type,
+            arrowhead_size_mm=arrowhead_size_mm,
+            fcf_size_mm=fcf_size_mm,
+            merge_symbol=merge_symbol,
+            merge_tolerance=merge_tolerance,
+            merge_datum=merge_datum,
+            align_cells_vertically=align_cells_vertically,
+            attach_leader_to_corner=attach_leader_to_corner,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_copy_gdt_annotations(
+    source_sheet_name: str | None = None,
+    target_sheet_name: str | None = None,
+    include_fcfs: bool = True,
+    include_datums: bool = True,
+    include_surface_textures: bool = True,
+    include_leader_notes: bool = False,
+    offset_mm: list[float] | None = None,
+    scale_factor: float = 1.0,
+    output_copy_path: str | None = None,
+    overwrite: bool = False,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Copy/transfer GD&T annotations between drawing sheets or into an isolated .idw copy."""
+    ws_root = default_workspace_root()
+    try:
+        app = connect_inventor(allow_launch=False)
+        off = tuple(offset_mm[:2]) if offset_mm and len(offset_mm) >= 2 else (0.0, 0.0)
+        return copy_gdt_annotations(
+            app,
+            None,
+            None,
+            source_sheet_name=source_sheet_name,
+            target_sheet_name=target_sheet_name,
+            include_fcfs=include_fcfs,
+            include_datums=include_datums,
+            include_surface_textures=include_surface_textures,
+            include_leader_notes=include_leader_notes,
+            offset_mm=off,
+            scale_factor=scale_factor,
+            output_copy_path=output_copy_path,
+            overwrite=overwrite,
+            dry_run=dry_run,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+# ---------------------------------------------------------------------------
 # Registry Construction
 # ---------------------------------------------------------------------------
 
@@ -7034,6 +7499,427 @@ def build_registry() -> ToolRegistry:
             min_major=25,
             effect="read",
             handler=inv_inspect_sheet_metal,
+        )
+    )
+
+    # Phase 3B-1 Delivery/Pack-and-Go, Reference-Safe File Rename, Weldments & GD&T Parity Tools
+    reg.register(
+        ToolEntry(
+            name="inv_pack_and_go",
+            category="delivery",
+            summary="Run native Inventor Pack & Go (or deterministic staged fallback) inside CAD-Workspace\\Inventor.",
+            description=(
+                "1:1 parity with solidworks_pack_and_go: collects full dependency graph (AllReferencedDocuments + "
+                "linked .idw/.dwg drawings), executes PackAndGoComponent or deterministic reference-preserving "
+                "staged copy fallback, builds completeness audit matrix with SHA-256 checksums, and optional ZIP."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["output_dir"],
+                "properties": {
+                    "output_dir": {"type": "string", "minLength": 1},
+                    "include_drawings": {"type": "boolean", "default": True},
+                    "include_libraries": {"type": "boolean", "default": True},
+                    "include_suppressed": {"type": "boolean", "default": False},
+                    "skip_styles": {"type": "boolean", "default": True},
+                    "skip_templates": {"type": "boolean", "default": True},
+                    "flatten": {"type": "boolean", "default": False},
+                    "create_zip": {"type": "boolean", "default": False},
+                    "overwrite": {"type": "boolean", "default": False},
+                    "fallback_policy": {"type": "string", "enum": ["stage_dependencies", "blocked"], "default": "stage_dependencies"},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("pack_and_go", "delivery", "package", "dependencies", "zip", "archive"),
+            min_major=25,
+            effect="destructive",
+            handler=inv_pack_and_go,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_export_assembly_bom",
+            category="delivery",
+            summary="Export a reviewed UTF-8-SIG assembly BOM CSV strictly inside CAD-Workspace\\Inventor.",
+            description=(
+                "1:1 parity with solidworks_export_assembly_bom: extracts active assembly BOM rows via BOM.BOMViews "
+                "or occurrences fallback and writes UTF-8-SIG CSV with SHA-256 verification."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["output_path"],
+                "properties": {
+                    "output_path": {"type": "string", "minLength": 1},
+                    "include_excluded": {"type": "boolean", "default": False},
+                    "view_type": {"type": "string", "enum": ["structured", "parts_only", "model_data"], "default": "structured"},
+                    "overwrite": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("delivery", "bom", "csv", "export", "assembly", "traceability"),
+            min_major=25,
+            effect="write",
+            handler=inv_export_assembly_bom,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_build_release_package",
+            category="delivery",
+            summary="Build a full release package (Pack & Go, STEP/PDF/DXF/flat-pattern DXF, BOM CSV, manifest, ZIP).",
+            description=(
+                "Orchestrates Pack & Go, neutral manufacturing exports (STEP AP214/AP242, PDF, DXF/DWG, Sheet Metal "
+                "flat-pattern DXFs for sheet metal parts/children), BOM CSV + traceability matrix, SHA-256 "
+                "delivery_manifest.json, and optional ZIP archive strictly inside CAD-Workspace\\Inventor."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["output_dir"],
+                "properties": {
+                    "output_dir": {"type": "string", "minLength": 1},
+                    "export_step": {"type": "boolean", "default": True},
+                    "step_protocol": {"type": "string", "enum": ["AP203", "AP214", "AP242"], "default": "AP214"},
+                    "export_pdf": {"type": "boolean", "default": True},
+                    "export_dxf": {"type": "boolean", "default": False},
+                    "export_dwg": {"type": "boolean", "default": False},
+                    "export_sheet_metal_flat_dxf": {"type": "boolean", "default": True},
+                    "include_pack_and_go": {"type": "boolean", "default": True},
+                    "include_drawings": {"type": "boolean", "default": True},
+                    "include_libraries": {"type": "boolean", "default": True},
+                    "include_suppressed": {"type": "boolean", "default": False},
+                    "flatten": {"type": "boolean", "default": False},
+                    "create_zip": {"type": "boolean", "default": False},
+                    "export_bom_csv": {"type": "boolean", "default": True},
+                    "overwrite": {"type": "boolean", "default": False},
+                    "fallback_policy": {"type": "string", "enum": ["stage_dependencies", "blocked"], "default": "stage_dependencies"},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("delivery", "release", "package", "manifest", "step", "pdf", "flat_pattern", "zip", "sha256"),
+            min_major=25,
+            effect="write",
+            handler=inv_build_release_package,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_replace_bom_view",
+            category="delivery",
+            summary="Version-gated (Major >= 31) BOMView replacement; returns clean capability_gap on Major 25.",
+            description=(
+                "Replaces an assembly BOM view on Autodesk Inventor 2027 (Major >= 31). On Inventor 2021-2026 "
+                "(Major 25-30), performs a clean capability check and returns a structured capability_gap skip notice."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "source_view_name": {"type": "string", "default": "Structured"},
+                    "target_view_name": {"type": ["string", "null"]},
+                    "target_view_type": {"type": "string", "enum": ["structured", "parts_only", "model_data"], "default": "parts_only"},
+                    "options": {"type": ["object", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("delivery", "bom", "replace_bom_view", "major31", "capability_gap"),
+            min_major=31,
+            effect="write",
+            handler=inv_replace_bom_view,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_plan_file_rename",
+            category="file_rename",
+            summary="Read-only rename/copy preview with {Property} templates, prefix/suffix, mapping, and collision checks.",
+            description=(
+                "1:1 parity with sw_file_rename: previews old -> new file paths, Windows reserved/illegal name checks, "
+                "cross-file collisions, and (for assemblies) topological order & reference update plans without touching disk."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "folder": {"type": ["string", "null"]},
+                    "root_assembly": {"type": ["string", "null"]},
+                    "entries": {"type": ["array", "null"], "items": {"type": "object"}},
+                    "template": {"type": ["string", "null"]},
+                    "prefix": {"type": "string", "default": ""},
+                    "suffix": {"type": "string", "default": ""},
+                    "mapping": {"type": ["object", "null"]},
+                    "output_dir": {"type": ["string", "null"]},
+                    "include_drawings": {"type": "boolean", "default": True},
+                    "overwrite": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("rename", "preview", "dry_run", "file_rename", "collision", "plan", "template"),
+            min_major=25,
+            effect="read",
+            handler=inv_plan_file_rename,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_rename_copy_parts",
+            category="file_rename",
+            summary="Reference-safe .ipt part rename-copy inside CAD-Workspace\\Inventor with SHA-256 & geometry checks.",
+            description=(
+                "1:1 parity with sw_rename_copy: validates part rename plan (dry_run=true previews without touching disk), "
+                "copies .ipt files preserving source immutability, optionally syncs Part Number iProperty & verifies geometry."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["plans", "output_dir"],
+                "properties": {
+                    "plans": {"type": "array", "items": {"type": "object"}, "minItems": 1},
+                    "output_dir": {"type": "string", "minLength": 1},
+                    "dry_run": {"type": "boolean", "default": False},
+                    "sync_part_number": {"type": "boolean", "default": False},
+                    "verify_geometry": {"type": "boolean", "default": True},
+                    "overwrite": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("rename", "copy", "part", "ipt", "clone", "safe_rename", "dry_run"),
+            min_major=25,
+            effect="write",
+            handler=inv_rename_copy_parts,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_rename_copy_assembly",
+            category="file_rename",
+            summary="Reference-safe assembly tree rename/clone (.iam + .ipt/.iam + .idw) with zero broken links.",
+            description=(
+                "1:1 parity with sw_assembly_rename: copies assembly tree in topological order (children before parents) "
+                "strictly inside CAD-Workspace\\Inventor, updates references via ComponentOccurrence.Replace and "
+                "FileDescriptor.ReplaceReference + Update2(True), verifies zero broken links, and optionally syncs Part Number."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["root_assembly", "plans", "output_dir"],
+                "properties": {
+                    "root_assembly": {"type": "string", "minLength": 1},
+                    "plans": {"type": "array", "items": {"type": "object"}, "minItems": 1},
+                    "output_dir": {"type": "string", "minLength": 1},
+                    "dry_run": {"type": "boolean", "default": False},
+                    "sync_part_number": {"type": "boolean", "default": False},
+                    "include_drawings": {"type": "boolean", "default": True},
+                    "overwrite": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("rename", "copy", "assembly", "iam", "idw", "replace_reference", "clone", "dry_run"),
+            min_major=25,
+            effect="write",
+            handler=inv_rename_copy_assembly,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_create_weldment",
+            category="weldment",
+            summary="Create a new Metric Weldment .iam or convert the active assembly via Weldment SubType GUID.",
+            description=(
+                "Creates a native Autodesk Inventor Weldment Assembly from Weldment (ISO).iam / Weldment.iam metric "
+                "template or converts the active .iam via SubType GUID {28EC8354-9024-440F-A8A2-0E0E55D635B0}."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "convert_active": {"type": "boolean", "default": False},
+                    "template_path": {"type": ["string", "null"]},
+                    "weld_bead_material": {"type": ["string", "null"]},
+                    "create_visible": {"type": "boolean", "default": True},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("weldment", "create", "convert", "assembly", "frame", "subtype"),
+            min_major=25,
+            effect="write",
+            handler=inv_create_weldment,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_add_structural_member",
+            category="weldment",
+            summary="Generate parametric structural frame members (tube, pipe, angle, channel, I/H-beam) along 3D paths.",
+            description=(
+                "1:1 parity with sw_weldment.create_structural_member: creates parametric structural sections "
+                "(rectangular_tube, square_tube, round_pipe, angle_l, channel_u, i_beam, h_beam) along 3D skeleton "
+                "segments converting external mm -> cm, with miter/trim metadata and 4x4 Matrix placement."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["profile_type", "dimensions_mm", "segments_mm"],
+                "properties": {
+                    "profile_type": {
+                        "type": "string",
+                        "enum": ["rectangular_tube", "square_tube", "round_pipe", "angle_l", "channel_u", "channel_c", "i_beam", "h_beam"],
+                    },
+                    "dimensions_mm": {"type": "object"},
+                    "segments_mm": {"type": "array", "items": {"type": "object"}, "minItems": 1},
+                    "miter_start_deg": {"type": "number", "default": 0.0},
+                    "miter_end_deg": {"type": "number", "default": 0.0},
+                    "trim_type": {"type": "string", "enum": ["miter", "butt", "notch", "none"], "default": "miter"},
+                    "material_name": {"type": ["string", "null"]},
+                    "member_name": {"type": ["string", "null"]},
+                    "output_dir": {"type": ["string", "null"]},
+                    "place_in_assembly": {"type": "boolean", "default": True},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("weldment", "structural_member", "frame", "tube", "pipe", "angle", "channel", "beam"),
+            min_major=25,
+            effect="write",
+            handler=inv_add_structural_member,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_extract_cut_list",
+            category="weldment",
+            summary="Extract grouped weldment cut-list (profile, length mm, miters, material, qty, mass) + optional CSV.",
+            description=(
+                "1:1 parity with sw_weldment cut-list extraction: groups identical structural members by profile, "
+                "length (mm), miter angles (deg), and material, optionally writing UTF-8-SIG CSV inside CAD-Workspace\\Inventor."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "group_identical": {"type": "boolean", "default": True},
+                    "csv_output_path": {"type": ["string", "null"]},
+                    "overwrite": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("weldment", "cut_list", "bom", "frame", "length", "csv"),
+            min_major=25,
+            effect="read",
+            handler=inv_extract_cut_list,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_inspect_weldment",
+            category="weldment",
+            summary="Read-only weldment audit inspecting Welds (WeldBeads/CosmeticWelds), Preparations, Machining, and cut-list.",
+            description=(
+                "1:1 parity with sw_weldment.weldment_evidence: inspects WeldmentComponentDefinition subtype, "
+                "WeldBeads (lengths cm -> mm), CosmeticWelds (areas cm^2 -> mm^2), Preparations, Machining, and cut-list."
+            ),
+            input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+            keywords=("weldment", "inspect", "weld_bead", "preparations", "machining", "evidence", "audit"),
+            min_major=25,
+            effect="read",
+            handler=inv_inspect_weldment,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_get_gdt_style_options",
+            category="gdt",
+            summary="Read-only inspection of document-level GD&T & drafting style options on the active DrawingDocument.",
+            description=(
+                "Closes sw_gdt_options parity: inspects DrawingStylesManager ActiveStandardStyle (FirstAngleProjection, "
+                "DecimalMarkerType), FeatureControlFrameStyle, TextStyle (height in mm), and LeaderStyle (arrowhead style/size)."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "fcf_style_name": {"type": ["string", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("gdt", "style", "options", "fcf", "standard", "decimal_marker", "text_height", "arrowhead"),
+            min_major=25,
+            effect="read",
+            handler=inv_get_gdt_style_options,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_configure_gdt_style_options",
+            category="gdt",
+            summary="Configure document-level GD&T & drafting style options (standard, decimal, text height mm, arrowhead, FCF).",
+            description=(
+                "Closes sw_gdt_options parity: updates ActiveStandardStyle, FirstAngleProjection, DecimalMarkerType, "
+                "FeatureControlFrameStyle, TextStyle (mm -> cm), and LeaderStyle (mm -> cm) inside a transaction with readback."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "standard_style_name": {"type": ["string", "null"]},
+                    "first_angle_projection": {"type": ["boolean", "null"]},
+                    "decimal_marker": {"type": ["string", "null"], "enum": ["comma", "period", None]},
+                    "fcf_style_name": {"type": ["string", "null"]},
+                    "copy_fcf_style_as": {"type": ["string", "null"]},
+                    "text_style_name": {"type": ["string", "null"]},
+                    "text_height_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "text_font": {"type": ["string", "null"]},
+                    "leader_style_name": {"type": ["string", "null"]},
+                    "arrowhead_type": {"type": ["string", "null"]},
+                    "arrowhead_size_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "fcf_size_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "merge_symbol": {"type": ["boolean", "null"]},
+                    "merge_tolerance": {"type": ["boolean", "null"]},
+                    "merge_datum": {"type": ["boolean", "null"]},
+                    "align_cells_vertically": {"type": ["boolean", "null"]},
+                    "attach_leader_to_corner": {"type": ["boolean", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("gdt", "style", "configure", "options", "fcf", "decimal_marker", "text_height", "arrowhead"),
+            min_major=25,
+            effect="write",
+            handler=inv_configure_gdt_style_options,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_copy_gdt_annotations",
+            category="gdt",
+            summary="Copy/transfer GD&T annotations between drawing sheets or into an isolated .idw copy.",
+            description=(
+                "Closes sw_gdt_copy parity: extracts FCFs, datums, surface textures, and optional leader notes from a source "
+                "sheet (cm -> mm), applies offset/scale, and transfers to target sheet or an isolated .idw copy inside "
+                "CAD-Workspace\\Inventor (dry_run=true previews transfer plan without modifying disk or drawing)."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "source_sheet_name": {"type": ["string", "null"]},
+                    "target_sheet_name": {"type": ["string", "null"]},
+                    "include_fcfs": {"type": "boolean", "default": True},
+                    "include_datums": {"type": "boolean", "default": True},
+                    "include_surface_textures": {"type": "boolean", "default": True},
+                    "include_leader_notes": {"type": "boolean", "default": False},
+                    "offset_mm": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                    "scale_factor": {"type": "number", "exclusiveMinimum": 0, "default": 1.0},
+                    "output_copy_path": {"type": ["string", "null"]},
+                    "overwrite": {"type": "boolean", "default": False},
+                    "dry_run": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("gdt", "copy", "transfer", "sheet", "drawing", "fcf", "datum", "dry_run"),
+            min_major=25,
+            effect="write",
+            handler=inv_copy_gdt_annotations,
         )
     )
 

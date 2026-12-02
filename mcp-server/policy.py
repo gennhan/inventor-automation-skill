@@ -66,6 +66,11 @@ _READ: frozenset[str] = frozenset(
         "inv_inspect_constraints",
         "inv_extract_assembly_bom",
         "inv_inspect_sheet_metal",
+        # Phase 3B-1 read-only rename preview, weldment & GD&T style inspection tools
+        "inv_plan_file_rename",
+        "inv_extract_cut_list",
+        "inv_inspect_weldment",
+        "inv_get_gdt_style_options",
         # Planned read-only Phase 1B / Phase 2 / Phase 3 tools
         "inv_measure_geometry",
         "inv_inspect_sketches",
@@ -140,6 +145,16 @@ _WRITE: frozenset[str] = frozenset(
         "inv_add_sheet_metal_cut",
         "inv_generate_flat_pattern",
         "inv_export_flat_pattern_dxf",
+        # Phase 3B-1 Delivery, Reference-Safe Rename, Weldments & GD&T Style/Copy parity tools
+        "inv_export_assembly_bom",
+        "inv_build_release_package",
+        "inv_replace_bom_view",
+        "inv_rename_copy_parts",
+        "inv_rename_copy_assembly",
+        "inv_create_weldment",
+        "inv_add_structural_member",
+        "inv_configure_gdt_style_options",
+        "inv_copy_gdt_annotations",
         # Planned Phase 3B write tools
         "inv_export_active",
         "inv_review_active",
@@ -257,6 +272,19 @@ _NOTES: dict[str, str] = {
     "inv_read_artifact": "Read-only bounded SHA-256 verified reader for opaque artifact handles strictly inside CAD-Workspace\\Inventor.",
     "inv_close_documents": "May close open Inventor documents; unsaved changes can be lost.",
     "inv_pack_and_go": "Copies assembly and referenced files into a destination folder and may overwrite targets.",
+    "inv_export_assembly_bom": "Exports a reviewed UTF-8-SIG assembly BOM CSV strictly inside CAD-Workspace\\Inventor.",
+    "inv_build_release_package": "Builds a full manufacturing release package (Pack & Go, STEP/PDF/DXF/flat-pattern DXF, BOM CSV, traceability, SHA-256 delivery_manifest.json, optional ZIP) inside CAD-Workspace\\Inventor.",
+    "inv_replace_bom_view": "Version-gated (Major >= 31) BOMView replacement; returns a clean capability_gap skip notice on Inventor 2021 (Major 25).",
+    "inv_plan_file_rename": "Read-only rename/copy preview supporting {Property} templates, prefix/suffix, explicit mappings, topological order, and collision checks without touching disk.",
+    "inv_rename_copy_parts": "Copies and renames .ipt parts strictly inside CAD-Workspace\\Inventor with SHA-256 & geometry verification (read-only preview when dry_run=true).",
+    "inv_rename_copy_assembly": "Reference-safe assembly tree clone/rename (.iam + .ipt/.iam + .idw) updating references via ComponentOccurrence.Replace / FileDescriptor.ReplaceReference (read-only preview when dry_run=true).",
+    "inv_create_weldment": "Creates a new Metric Weldment .iam or converts the active assembly via Weldment SubType GUID {28EC8354-9024-440F-A8A2-0E0E55D635B0}.",
+    "inv_add_structural_member": "Generates parametric structural frame members (tube, pipe, angle, channel, I/H-beam) along 3D segments (mm -> cm) with miter/trim metadata.",
+    "inv_extract_cut_list": "Read-only grouped weldment cut-list extraction (profile, length in mm, miters, material, quantity, mass); writes CSV inside CAD-Workspace\\Inventor when csv_output_path is set.",
+    "inv_inspect_weldment": "Read-only weldment audit inspecting WeldmentComponentDefinition.Welds (WeldBeads/CosmeticWelds), Preparations, Machining, and cut-list summary.",
+    "inv_get_gdt_style_options": "Read-only inspection of document-level GD&T & drafting style options (ActiveStandardStyle, First-Angle, decimal marker, FCF/Text/Leader styles in mm).",
+    "inv_configure_gdt_style_options": "Updates document-level GD&T & drafting style options (standard, First-Angle, decimal marker, text height mm, arrowhead style, FCF style) inside a transaction.",
+    "inv_copy_gdt_annotations": "Copies/transfers GD&T annotations between drawing sheets/documents or into an isolated .idw copy inside CAD-Workspace\\Inventor (read-only preview when dry_run=true).",
     "inv_batch_export_files": "Writes multiple exported CAD/PDF files to disk and may overwrite existing outputs.",
 }
 
@@ -328,6 +356,12 @@ _ACTIVE_DOCUMENT_WRITES: frozenset[str] = frozenset(
         "inv_set_iproperties",
         "inv_export_bom",
         "inv_pack_and_go",
+        "inv_export_assembly_bom",
+        "inv_build_release_package",
+        "inv_replace_bom_view",
+        "inv_add_structural_member",
+        "inv_configure_gdt_style_options",
+        "inv_copy_gdt_annotations",
     }
 )
 
@@ -337,6 +371,7 @@ _UNSUPPORTED_DOCUMENT_WRITES: frozenset[str] = frozenset(
     {
         "inv_close_documents",
         "inv_pack_and_go",
+        "inv_build_release_package",
     }
 )
 
@@ -401,6 +436,17 @@ def classify(tool_name: str, arguments: Any = None) -> tuple[Effect, str]:
         if isinstance(csv_path, str) and csv_path.strip():
             return Effect.WRITE, f"Writes assembly BOM CSV to '{csv_path.strip()}' inside CAD-Workspace\\Inventor."
         return Effect.READ, "Read-only assembly BOM extraction from BOM.BOMViews."
+
+    if tool_name == "inv_extract_cut_list":
+        csv_path = _extract_param(arguments, "csv_output_path")
+        if isinstance(csv_path, str) and csv_path.strip():
+            return Effect.WRITE, f"Writes weldment cut-list CSV to '{csv_path.strip()}' inside CAD-Workspace\\Inventor."
+        return Effect.READ, "Read-only weldment cut-list extraction."
+
+    if tool_name in {"inv_rename_copy_parts", "inv_rename_copy_assembly", "inv_copy_gdt_annotations"}:
+        if _extract_param(arguments, "dry_run") is True:
+            return Effect.READ, f"Dry-run preview for '{tool_name}' without modifying Inventor documents or disk."
+        return Effect.WRITE, _NOTES[tool_name]
 
     if tool_name == "inv_manage_component":
         action = str(_extract_param(arguments, "action") or "").strip().lower()

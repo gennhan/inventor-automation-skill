@@ -75,6 +75,10 @@ REQUIRED_FILES = [
     # Phase 3A Assembly & Sheet Metal parity modules
     "scripts/inv_assembly.py",
     "scripts/inv_sheet_metal.py",
+    # Phase 3B-1 Delivery/Pack-and-Go, Safe File Rename, and Weldment parity modules
+    "scripts/inv_delivery.py",
+    "scripts/inv_file_rename.py",
+    "scripts/inv_weldment.py",
     # Phase 1A MCP server & governance layer
     "mcp-server/discovery.py",
     "mcp-server/policy.py",
@@ -101,6 +105,7 @@ REQUIRED_FILES = [
     "tests/test_inv_phase2a_drawing.py",
     "tests/test_inv_phase2b_gdt_package_review.py",
     "tests/test_inv_phase3a_assembly_sheetmetal.py",
+    "tests/test_inv_phase3b1_delivery_rename_weldment.py",
 ]
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
