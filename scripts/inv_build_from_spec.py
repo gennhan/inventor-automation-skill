@@ -553,29 +553,89 @@ def _create_base(
     return None, "XY", [f"Unsupported base.type={base_type!r}"]
 
 
-def _create_hole(
+def _hole_batch_key(hole: Mapping[str, Any]) -> tuple[Any, ...]:
+    """Return a deterministic grouping key for holes sharing identical spec & sketch plane."""
+    hole_type = str(hole.get("type") or "").strip().lower()
+    face_spec = hole.get("face_spec")
+    face_key = json.dumps(face_spec, sort_keys=True) if isinstance(face_spec, Mapping) else None
+    default_dir = "negative" if face_spec is not None else "positive"
+    direction = str(hole.get("direction") or default_dir).strip().lower()
+    plane_key = str(hole.get("plane", "XY") or "XY").strip().lower()
+
+    def _num(key: str) -> float | None:
+        val = hole.get(key)
+        return round(float(val), 6) if val is not None else None
+
+    return (
+        hole_type,
+        plane_key,
+        face_key,
+        direction,
+        _num("diameter_mm"),
+        _num("depth_mm"),
+        bool(hole.get("flat_bottom", True)),
+        _num("counterbore_diameter_mm"),
+        _num("counterbore_depth_mm"),
+        _num("countersink_diameter_mm"),
+        round(float(hole.get("angle_deg", 90.0)), 4) if hole_type == "countersink" else None,
+        _num("spotface_diameter_mm"),
+        _num("spotface_depth_mm"),
+        str(hole.get("thread_size") or "").strip().upper() if hole_type == "tapped" else None,
+    )
+
+
+def _group_spec_holes(holes: Sequence[Mapping[str, Any]]) -> list[list[Mapping[str, Any]]]:
+    """Group compatible holes into native multi-point HoleFeature batches (preserving first-seen order)."""
+    groups: dict[tuple[Any, ...], list[Mapping[str, Any]]] = {}
+    order: list[tuple[Any, ...]] = []
+    for hole in holes:
+        key = _hole_batch_key(hole)
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append(hole)
+    return [groups[k] for k in order]
+
+
+def _derive_hole_group_name(group: Sequence[Mapping[str, Any]]) -> str:
+    """Derive a clean Inventor browser name for a single or batched hole group."""
+    ids = [str(h.get("id") or "Hole") for h in group]
+    if len(ids) == 1:
+        return ids[0]
+    # Strip trailing _1, _2, ... when expanded from a pattern (e.g. MNT_1..MNT_4 -> MNT)
+    stems = [hid.rsplit("_", 1)[0] if "_" in hid and hid.rsplit("_", 1)[1].isdigit() else hid for hid in ids]
+    if len(set(stems)) == 1 and stems[0]:
+        return stems[0]
+    return ids[0]
+
+
+def _create_hole_group(
     app: Any,
     doc: Any,
-    hole: Mapping[str, Any],
+    group: Sequence[Mapping[str, Any]],
 ) -> tuple[Any, dict[str, Any]]:
-    """Dispatch a normalized spec hole entry (mm) to ``inv_hole_features``."""
-    hole_type = str(hole.get("type") or "").strip().lower()
-    hole_name = str(hole.get("id") or "Hole")
-    pos = hole["position_mm"]
-    center_mm = (float(pos[0]), float(pos[1]))
-    plane = hole.get("plane", "XY")
-    face_spec = hole.get("face_spec")
-    # Plate extrudes along +Z from XY plane; positive cuts from Z=0 into +Z,
-    # whereas face_spec on top (+Z) face defaults to negative (-Z).
+    """Dispatch a single hole or a batch of identical holes to one native ``inv_hole_features`` feature.
+
+    Batching identical holes (e.g. 4xM8 clearance mounting holes) into one ``HoleFeature``
+    creates a single constrained hole sketch with driving pitch dimensions and lets 2D
+    ``HoleThreadNotes.Add`` automatically emit quantity callouts (e.g. ``4x Ø9``).
+    """
+    first = group[0]
+    hole_type = str(first.get("type") or "").strip().lower()
+    hole_name = _derive_hole_group_name(group)
+    centers_list = [(float(h["position_mm"][0]), float(h["position_mm"][1])) for h in group]
+    centers_arg: Any = centers_list[0] if len(centers_list) == 1 else centers_list
+    plane = first.get("plane", "XY")
+    face_spec = first.get("face_spec")
     default_dir = "negative" if face_spec is not None else "positive"
-    direction = str(hole.get("direction") or default_dir)
+    direction = str(first.get("direction") or default_dir)
 
     if hole_type == "through":
         return create_through_hole(
             app,
             doc,
-            center_mm,
-            float(hole["diameter_mm"]),
+            centers_arg,
+            float(first["diameter_mm"]),
             plane=plane,
             face_spec=face_spec,
             direction=direction,
@@ -585,25 +645,25 @@ def _create_hole(
         return create_blind_hole(
             app,
             doc,
-            center_mm,
-            float(hole["diameter_mm"]),
-            float(hole["depth_mm"]),
+            centers_arg,
+            float(first["diameter_mm"]),
+            float(first["depth_mm"]),
             plane=plane,
             face_spec=face_spec,
             direction=direction,
-            flat_bottom=bool(hole.get("flat_bottom", True)),
+            flat_bottom=bool(first.get("flat_bottom", True)),
             name=hole_name,
         )
     if hole_type == "counterbore":
         return create_counterbore_hole(
             app,
             doc,
-            center_mm,
-            float(hole["diameter_mm"]),
-            float(hole["counterbore_diameter_mm"]),
-            float(hole["counterbore_depth_mm"]),
-            through=(hole.get("depth_mm") is None),
-            depth_mm=float(hole["depth_mm"]) if hole.get("depth_mm") is not None else None,
+            centers_arg,
+            float(first["diameter_mm"]),
+            float(first["counterbore_diameter_mm"]),
+            float(first["counterbore_depth_mm"]),
+            through=(first.get("depth_mm") is None),
+            depth_mm=float(first["depth_mm"]) if first.get("depth_mm") is not None else None,
             plane=plane,
             face_spec=face_spec,
             direction=direction,
@@ -613,12 +673,12 @@ def _create_hole(
         return create_countersink_hole(
             app,
             doc,
-            center_mm,
-            float(hole["diameter_mm"]),
-            float(hole["countersink_diameter_mm"]),
-            included_angle_deg=float(hole.get("angle_deg", 90.0)),
-            through=(hole.get("depth_mm") is None),
-            depth_mm=float(hole["depth_mm"]) if hole.get("depth_mm") is not None else None,
+            centers_arg,
+            float(first["diameter_mm"]),
+            float(first["countersink_diameter_mm"]),
+            included_angle_deg=float(first.get("angle_deg", 90.0)),
+            through=(first.get("depth_mm") is None),
+            depth_mm=float(first["depth_mm"]) if first.get("depth_mm") is not None else None,
             plane=plane,
             face_spec=face_spec,
             direction=direction,
@@ -628,12 +688,12 @@ def _create_hole(
         return create_spotface_hole(
             app,
             doc,
-            center_mm,
-            float(hole["diameter_mm"]),
-            float(hole["spotface_diameter_mm"]),
-            float(hole["spotface_depth_mm"]),
-            through=(hole.get("depth_mm") is None),
-            depth_mm=float(hole["depth_mm"]) if hole.get("depth_mm") is not None else None,
+            centers_arg,
+            float(first["diameter_mm"]),
+            float(first["spotface_diameter_mm"]),
+            float(first["spotface_depth_mm"]),
+            through=(first.get("depth_mm") is None),
+            depth_mm=float(first["depth_mm"]) if first.get("depth_mm") is not None else None,
             plane=plane,
             face_spec=face_spec,
             direction=direction,
@@ -643,16 +703,25 @@ def _create_hole(
         return create_tapped_hole(
             app,
             doc,
-            center_mm,
-            str(hole["thread_size"]),
-            through=(hole.get("depth_mm") is None),
-            depth_mm=float(hole["depth_mm"]) if hole.get("depth_mm") is not None else None,
+            centers_arg,
+            str(first["thread_size"]),
+            through=(first.get("depth_mm") is None),
+            depth_mm=float(first["depth_mm"]) if first.get("depth_mm") is not None else None,
             plane=plane,
             face_spec=face_spec,
             direction=direction,
             name=hole_name,
         )
     raise ValueError(f"Unsupported hole type: {hole_type!r}")
+
+
+def _create_hole(
+    app: Any,
+    doc: Any,
+    hole: Mapping[str, Any],
+) -> tuple[Any, dict[str, Any]]:
+    """Dispatch a single normalized spec hole entry (mm) to ``inv_hole_features``."""
+    return _create_hole_group(app, doc, [hole])
 
 
 # ---------------------------------------------------------------------------
@@ -805,37 +874,45 @@ def build_from_spec(
         }
 
     created_holes: List[Dict[str, Any]] = []
-    for hole in holes:
-        hole_type = str(hole.get("type") or "").strip().lower()
-        hole_id = str(hole.get("id") or "Hole")
+    for hole_group in _group_spec_holes(holes):
+        first = hole_group[0]
+        hole_type = str(first.get("type") or "").strip().lower()
+        group_name = _derive_hole_group_name(hole_group)
         if hole_type not in _SUPPORTED_HOLE_TYPES:
-            errors.append(f"Hole {hole_id}: unsupported hole type {hole_type!r}.")
-            steps.append({"step": "hole", "id": hole_id, "type": hole_type, "ok": False})
+            for hole in hole_group:
+                hole_id = str(hole.get("id") or "Hole")
+                errors.append(f"Hole {hole_id}: unsupported hole type {hole_type!r}.")
+                steps.append({"step": "hole", "id": hole_id, "type": hole_type, "ok": False})
             continue
         try:
-            _hfeat, hres = _create_hole(app, doc, hole)
+            _hfeat, hres = _create_hole_group(app, doc, hole_group)
             feat_names = hres.get("feature_names") or ()
             feat_name = feat_names[0] if feat_names else hres.get("feature_name")
             ok = bool(hres.get("ok", True)) and bool(feat_name)
-            created_holes.append({"id": hole_id, "type": hole_type, "result": hres, "ok": ok})
+            for hole in hole_group:
+                hole_id = str(hole.get("id") or group_name)
+                created_holes.append({"id": hole_id, "type": hole_type, "result": hres, "ok": ok})
             steps.append(
                 {
                     "step": "hole",
-                    "id": hole_id,
+                    "id": group_name,
+                    "hole_ids": [str(h.get("id") or "Hole") for h in hole_group],
+                    "hole_count": len(hole_group),
                     "type": hole_type,
-                    "position_mm": hole.get("position_mm"),
-                    "diameter_mm": hole.get("diameter_mm"),
+                    "position_mm": first.get("position_mm") if len(hole_group) == 1 else None,
+                    "positions_mm": [h.get("position_mm") for h in hole_group],
+                    "diameter_mm": first.get("diameter_mm"),
                     "ok": ok,
                     "feature": feat_name,
                 }
             )
             if not ok:
                 errors.append(
-                    f"Hole {hole_id} was not created cleanly (Inventor returned no verified feature name)."
+                    f"Hole {group_name} was not created cleanly (Inventor returned no verified feature name)."
                 )
         except Exception as exc:
-            errors.append(f"Hole {hole_id} creation failed: {exc}")
-            steps.append({"step": "hole", "id": hole_id, "type": hole_type, "ok": False, "error": str(exc)})
+            errors.append(f"Hole {group_name} creation failed: {exc}")
+            steps.append({"step": "hole", "id": group_name, "type": hole_type, "ok": False, "error": str(exc)})
 
     # ---- 3. Fillets (Non-fatal warnings on failure, 1-to-1 with build_from_spec.py) ----
     fillet_results: List[Dict[str, Any]] = []

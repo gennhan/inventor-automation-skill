@@ -46,6 +46,7 @@ try:
         _require_positive,
         _resolve_direction,
         _set_feature_name,
+        constrain_hole_center_points,
         extrude_profile,
         sketch,
         sketch_point,
@@ -71,6 +72,7 @@ except ImportError:
         _require_positive,
         _resolve_direction,
         _set_feature_name,
+        constrain_hole_center_points,
         extrude_profile,
         sketch,
         sketch_point,
@@ -305,8 +307,9 @@ def _create_sketch_hole_placement(
     plane: Any = "XY",
     face_spec: Mapping[str, Any] | None = None,
     sketch_name: str | None = None,
+    add_dimensions: bool = True,
 ) -> tuple[Any, str, str]:
-    """Create a PlanarSketch with hole-center SketchPoints and a SketchHolePlacementDefinition."""
+    """Create a PlanarSketch with constrained hole-center SketchPoints and SketchHolePlacementDefinition."""
     pts: list[Any] = []
     with sketch(
         app,
@@ -318,6 +321,11 @@ def _create_sketch_hole_placement(
     ) as sk_ref:
         for x_mm, y_mm in centers_mm:
             pts.append(sketch_point(app, sk_ref, x_mm, y_mm, hole_center=True))
+        if add_dimensions and pts:
+            try:
+                constrain_hole_center_points(app, sk_ref, pts, centers_mm)
+            except Exception:
+                pass
 
     point_col = build_object_collection(app, pts)
     placement = comp_def.Features.HoleFeatures.CreateSketchPlacementDefinition(point_col)
@@ -492,6 +500,7 @@ def create_drilled_hole(
     flat_bottom: bool = True,
     bottom_tip_angle_deg: float = DEFAULT_DRILL_TIP_ANGLE_DEG,
     feature_name: str | None = None,
+    sketch_name: str | None = None,
 ) -> tuple[Any, dict[str, Any]]:
     """Create a native Inventor drilled HoleFeature (single or batch centers, through or blind)."""
     part_doc, comp_def = get_active_part_document(app, doc=doc)
@@ -514,7 +523,13 @@ def create_drilled_hole(
     def _create_once(cur_dir_label: str, cur_dir_code: int) -> tuple[Any, str, str, str]:
         with inventor_transaction(app, part_doc, f"Create Drilled Hole ({label})"):
             placement, sk_name, plane_label = _create_sketch_hole_placement(
-                app, part_doc, comp_def, pts, plane=plane, face_spec=face_spec
+                app,
+                part_doc,
+                comp_def,
+                pts,
+                plane=plane,
+                face_spec=face_spec,
+                sketch_name=sketch_name,
             )
             try:
                 if is_through:

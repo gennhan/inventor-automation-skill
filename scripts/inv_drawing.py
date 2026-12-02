@@ -72,16 +72,19 @@ try:
     )
     from inv_enums import (
         Curve2dTypeEnum,
+        CurveTypeEnum,
         DecimalMarkerTypeEnum,
         DocumentTypeEnum,
         DrawingEdgeTypeEnum,
         DrawingViewStyleEnum,
         DrawingViewTypeEnum,
+        ObjectTypeEnum,
         PDF_TRANSLATOR_CLSID,
         PROPERTY_SET_DESIGN_TRACKING_FMTID,
         PROPERTY_SET_DESIGN_TRACKING_NAME,
         PROPERTY_SET_SUMMARY_FMTID,
         PROPERTY_SET_SUMMARY_NAME,
+        PointIntentEnum,
         PrintRangeEnum,
         TitleBlockLocationEnum,
         drawing_view_style_name,
@@ -135,16 +138,19 @@ except ImportError:
     )
     from .inv_enums import (  # type: ignore[no-redef]
         Curve2dTypeEnum,
+        CurveTypeEnum,
         DecimalMarkerTypeEnum,
         DocumentTypeEnum,
         DrawingEdgeTypeEnum,
         DrawingViewStyleEnum,
         DrawingViewTypeEnum,
+        ObjectTypeEnum,
         PDF_TRANSLATOR_CLSID,
         PROPERTY_SET_DESIGN_TRACKING_FMTID,
         PROPERTY_SET_DESIGN_TRACKING_NAME,
         PROPERTY_SET_SUMMARY_FMTID,
         PROPERTY_SET_SUMMARY_NAME,
+        PointIntentEnum,
         PrintRangeEnum,
         TitleBlockLocationEnum,
         drawing_view_style_name,
@@ -1911,17 +1917,134 @@ def _iter_target_views(sheet: Any, views: Sequence[Any] | None = None, *, skip_i
     return raw
 
 
-def _iter_drawing_curves(view: Any) -> list[Any]:
-    curves_attr = getattr(view, "DrawingCurves", None)
-    if curves_attr is None:
-        return []
+_CIRCULAR_CURVE_TYPES: frozenset[int] = frozenset(
+    {
+        int(CurveTypeEnum.kCircleCurve),  # 5124: live Inventor DrawingCurve.CurveType
+        int(CurveTypeEnum.kCircularArcCurve),  # 5125: live Inventor DrawingCurve.CurveType
+        int(Curve2dTypeEnum.kCircleCurve2d),  # 5252: 2D enum / legacy mock compatibility
+        int(Curve2dTypeEnum.kCircularArcCurve2d),  # 5253: 2D enum / legacy mock compatibility
+    }
+)
+
+_LINEAR_CURVE_TYPES: frozenset[int] = frozenset(
+    {
+        int(CurveTypeEnum.kLineCurve),  # 5122: live Inventor DrawingCurve.CurveType
+        int(CurveTypeEnum.kLineSegmentCurve),  # 5123: live Inventor DrawingCurve.CurveType
+        int(Curve2dTypeEnum.kLineCurve2d),  # 5250: 2D enum / legacy mock compatibility
+        int(Curve2dTypeEnum.kLineSegmentCurve2d),  # 5251: 2D enum / legacy mock compatibility
+    }
+)
+
+
+def _is_com_collection(obj: Any) -> bool:
+    """Return True if *obj* already exposes a 1-based Inventor COM collection (.Count + .Item)."""
+    if obj is None:
+        return False
     try:
-        curves_col = curves_attr() if callable(curves_attr) else curves_attr
+        raw_count = getattr(obj, "Count", None)
+        if raw_count is None or isinstance(raw_count, bool):
+            return False
+        int(raw_count)
+        return hasattr(obj, "Item")
+    except Exception:
+        return False
+
+
+def _iter_view_drawing_curves(view: Any, model_obj: Any = None) -> list[tuple[int, Any]]:
+    """Return 1-based ``(idx, DrawingCurve)`` pairs from ``view.DrawingCurves`` (callable or property).
+
+    Handles all three runtime shapes cleanly:
+    1. Late-bound Inventor 2021 (Major 25) method ``view.DrawingCurves([ModelObject])``
+    2. Live COM ``CDispatch`` ``DrawingCurvesEnumerator`` (both collection AND ``callable() == True``)
+    3. Property-style collection or list mocks in unit tests
+    """
+    try:
+        raw_attr = getattr(view, "DrawingCurves", None)
     except Exception:
         return []
+    if raw_attr is None:
+        return []
+
+    curves_col: Any = None
+    if model_obj is None:
+        if _is_com_collection(raw_attr) or isinstance(raw_attr, (list, tuple)):
+            curves_col = raw_attr
+        elif callable(raw_attr):
+            try:
+                curves_col = raw_attr()
+            except Exception:
+                return []
+    else:
+        if callable(raw_attr) and not _is_com_collection(raw_attr):
+            try:
+                curves_col = raw_attr(model_obj)
+            except Exception:
+                try:
+                    curves_col = raw_attr()
+                except Exception:
+                    return []
+        elif _is_com_collection(raw_attr) or isinstance(raw_attr, (list, tuple)):
+            curves_col = raw_attr
+
     if curves_col is None:
         return []
-    return [c for _idx, c in iter_com_collection(curves_col)]
+    if _is_com_collection(curves_col):
+        try:
+            if int(getattr(curves_col, "Count", 0) or 0) == 0:
+                return []
+            return list(iter_com_collection(curves_col))
+        except Exception:
+            return []
+    if isinstance(curves_col, (list, tuple)):
+        return list(enumerate(curves_col, start=1))
+    return []
+
+
+def _iter_drawing_curves(view: Any, model_obj: Any = None) -> list[Any]:
+    return [c for _idx, c in _iter_view_drawing_curves(view, model_obj=model_obj)]
+
+
+def _is_visible_drawing_curve(curve: Any) -> bool:
+    """Return True when *curve* has at least one visible, non-hidden segment (or exposes no Segments)."""
+    segments = getattr(curve, "Segments", None)
+    if segments is None:
+        return True
+    try:
+        seg_count = int(getattr(segments, "Count", 0) or 0)
+    except Exception:
+        return True
+    if seg_count <= 0:
+        return False
+    for _sidx, seg in iter_com_collection(segments):
+        visible = getattr(seg, "Visible", True)
+        hidden = getattr(seg, "HiddenLine", False)
+        if visible is not False and not bool(hidden):
+            return True
+    return False
+
+
+def _resolve_multi_hole_feature_key(curve: Any) -> str | None:
+    """Return a deduplication key if *curve* belongs to a multi-hole native HoleFeature."""
+    try:
+        model_geom = getattr(curve, "ModelGeometry", None)
+        if model_geom is None:
+            return None
+        faces = getattr(model_geom, "Faces", None)
+        if faces is None or not _is_com_collection(faces):
+            return None
+        for _fidx, face in iter_com_collection(faces):
+            feat = getattr(face, "CreatedByFeature", None)
+            if feat is None:
+                continue
+            raw_type = getattr(feat, "Type", None)
+            if raw_type is None or int(raw_type) != int(ObjectTypeEnum.kHoleFeatureObject):
+                continue
+            hc_pts = getattr(feat, "HoleCenterPoints", None)
+            if hc_pts is not None and int(getattr(hc_pts, "Count", 0) or 0) > 1:
+                return str(getattr(feat, "Name", "") or id(feat))
+    except Exception:
+        return None
+    return None
 
 
 def _curve_line_endpoints_cm(curve: Any) -> tuple[tuple[float, float], tuple[float, float]] | None:
@@ -1993,32 +2116,46 @@ def add_centermarks_and_centerlines(
             v_lines = 0
             curves = _iter_drawing_curves(view)
             seen_centers: list[tuple[float, float]] = []
+            circular_candidates: list[Any] = []
             linear_candidates: list[Any] = []
 
             for curve in curves:
-                ctype = int(getattr(curve, "CurveType", int(Curve2dTypeEnum.kUnknownCurve2d)))
-                if add_centermarks and ctype in {
-                    int(Curve2dTypeEnum.kCircleCurve2d),
-                    int(Curve2dTypeEnum.kCircularArcCurve2d),
-                }:
-                    cpt = getattr(curve, "CenterPoint", None)
-                    cx, cy = (float(cpt.X), float(cpt.Y)) if cpt is not None else (None, None)
-                    if cx is not None and cy is not None:
-                        if any(math.hypot(cx - ox, cy - oy) < 0.01 for ox, oy in seen_centers):
-                            continue
-                        seen_centers.append((cx, cy))
+                try:
+                    ctype = int(getattr(curve, "CurveType", int(CurveTypeEnum.kUnknownCurve)))
+                except (TypeError, ValueError):
+                    ctype = int(CurveTypeEnum.kUnknownCurve)
+                if add_centermarks and ctype in _CIRCULAR_CURVE_TYPES:
+                    circular_candidates.append(curve)
+                elif add_centerlines and ctype in _LINEAR_CURVE_TYPES:
+                    linear_candidates.append(curve)
+
+            # Prefer visible circular/arc edges over hidden edges at the same center
+            circular_candidates.sort(key=lambda c: 0 if _is_visible_drawing_curve(c) else 1)
+
+            for curve in circular_candidates:
+                cpt = getattr(curve, "CenterPoint", None)
+                cx, cy = (float(cpt.X), float(cpt.Y)) if cpt is not None else (None, None)
+                if cx is not None and cy is not None:
+                    if any(math.hypot(cx - ox, cy - oy) < 0.01 for ox, oy in seen_centers):
+                        continue
+                try:
                     try:
                         intent = sheet.CreateGeometryIntent(curve)
-                        sheet.Centermarks.Add(intent, bool(extension_lines_visible), False)
-                        v_marks += 1
-                        centermarks_added += 1
-                    except Exception as exc:
-                        errors.append(f"Centermark on view '{v_name}' failed: {exc}")
-                elif add_centerlines and ctype in {
-                    int(Curve2dTypeEnum.kLineSegmentCurve2d),
-                    int(Curve2dTypeEnum.kLineCurve2d),
-                }:
-                    linear_candidates.append(curve)
+                    except Exception:
+                        intent = sheet.CreateGeometryIntent(curve, int(PointIntentEnum.kCenterPointIntent))
+                    if extension_lines_visible:
+                        sheet.Centermarks.Add(intent)
+                    else:
+                        try:
+                            sheet.Centermarks.Add(intent, False, False)
+                        except TypeError:
+                            sheet.Centermarks.Add(intent)
+                    if cx is not None and cy is not None:
+                        seen_centers.append((cx, cy))
+                    v_marks += 1
+                    centermarks_added += 1
+                except Exception as exc:
+                    errors.append(f"Centermark on view '{v_name}' failed: {exc}")
 
             if add_centerlines and len(linear_candidates) >= 2:
                 used_indices: set[int] = set()
@@ -2150,17 +2287,32 @@ def add_hole_and_thread_notes(
         for view in target_views:
             v_name = str(getattr(view, "Name", "") or "")
             seen_centers: list[tuple[float, float]] = []
+            seen_hole_features: set[str] = set()
+            candidates: list[tuple[bool, bool, Any]] = []
+
             for curve in _iter_drawing_curves(view):
-                ctype = int(getattr(curve, "CurveType", int(Curve2dTypeEnum.kUnknownCurve2d)))
-                etype = int(getattr(curve, "EdgeType", int(DrawingEdgeTypeEnum.kUnknownEdge)))
+                try:
+                    ctype = int(getattr(curve, "CurveType", int(CurveTypeEnum.kUnknownCurve)))
+                except (TypeError, ValueError):
+                    ctype = int(CurveTypeEnum.kUnknownCurve)
+                try:
+                    etype = int(getattr(curve, "EdgeType", int(DrawingEdgeTypeEnum.kUnknownEdge)))
+                except (TypeError, ValueError):
+                    etype = int(DrawingEdgeTypeEnum.kUnknownEdge)
                 is_thread = etype == int(DrawingEdgeTypeEnum.kThreadEdge)
-                is_circle = ctype in {
-                    int(Curve2dTypeEnum.kCircleCurve2d),
-                    int(Curve2dTypeEnum.kCircularArcCurve2d),
-                }
+                is_circle = ctype in _CIRCULAR_CURVE_TYPES
                 if not (is_thread or is_circle):
                     continue
+                is_vis = _is_visible_drawing_curve(curve)
+                if not is_vis:
+                    continue
+                candidates.append((is_thread, is_vis, curve))
 
+            # Prefer thread edges first so tapped holes resolve cleanly on the first attempt
+            candidates.sort(key=lambda item: (0 if item[0] else 1))
+            create_intent = getattr(sheet, "CreateGeometryIntent", None)
+
+            for is_thread, _is_vis, curve in candidates:
                 cpt = getattr(curve, "CenterPoint", None) or getattr(curve, "MidPoint", None)
                 if cpt is None:
                     continue
@@ -2168,15 +2320,44 @@ def add_hole_and_thread_notes(
                 cy_mm = cm_to_mm(float(cpt.Y))
                 if any(math.hypot(cx_mm - sx, cy_mm - sy) < 0.2 for sx, sy in seen_centers):
                     continue
-                seen_centers.append((cx_mm, cy_mm))
+
+                feat_key = _resolve_multi_hole_feature_key(curve)
+                if feat_key is not None and feat_key in seen_hole_features:
+                    continue
 
                 note_x_mm = cx_mm + ox_mm
                 note_y_mm = cy_mm + oy_mm
                 pos_cm = _create_point2d_from_mm(app, note_x_mm, note_y_mm)  # mm -> cm (mm / 10.0)
-                try:
-                    # Verified TypeLib signature:
-                    # HoleThreadNotes.Add(Position, HoleOrThreadEdge[, LinearDiameterType, DimensionStyle])
-                    note = hole_notes.Add(pos_cm, curve, bool(linear_diameter_type))
+
+                intent = None
+                if callable(create_intent):
+                    try:
+                        intent = create_intent(curve)
+                    except Exception:
+                        intent = None
+
+                note = None
+                last_exc: Exception | None = None
+                targets: list[Any] = [t for t in (intent, curve) if t is not None]
+                for target_edge in targets:
+                    try:
+                        if linear_diameter_type:
+                            note = hole_notes.Add(pos_cm, target_edge, True)
+                        else:
+                            try:
+                                note = hole_notes.Add(pos_cm, target_edge)
+                            except TypeError:
+                                note = hole_notes.Add(pos_cm, target_edge, False)
+                        break
+                    except Exception as exc:
+                        last_exc = exc
+
+                if note is not None:
+                    # Only mark center/feature seen AFTER HoleThreadNotes.Add succeeds so
+                    # concentric non-hole edges (e.g. fillets/bosses) never suppress valid holes.
+                    seen_centers.append((cx_mm, cy_mm))
+                    if feat_key is not None:
+                        seen_hole_features.add(feat_key)
                     notes_added.append(
                         {
                             "view": v_name,
@@ -2185,9 +2366,9 @@ def add_hole_and_thread_notes(
                             "is_thread_edge": is_thread,
                         }
                     )
-                except Exception as exc:
+                elif last_exc is not None:
                     # Non-hole circular fillets/bosses may be rejected by HoleThreadNotes.Add
-                    errors.append(f"Skipped curve on view '{v_name}': {exc}")
+                    errors.append(f"Skipped curve on view '{v_name}': {last_exc}")
 
     _run_in_transaction(app, doc_owner, "Add Hole and Thread Notes", _apply)
 

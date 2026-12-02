@@ -1053,26 +1053,67 @@ def add_parts_list(
     }
 
 
+def _is_com_collection(obj: Any) -> bool:
+    """Return True if *obj* already exposes a 1-based Inventor COM collection (.Count + .Item)."""
+    if obj is None:
+        return False
+    try:
+        raw_count = getattr(obj, "Count", None)
+        if raw_count is None or isinstance(raw_count, bool):
+            return False
+        int(raw_count)
+        return hasattr(obj, "Item")
+    except Exception:
+        return False
+
+
 def _iter_view_drawing_curves(view: Any, model_obj: Any = None) -> list[tuple[int, Any]]:
-    """Return 1-based ``(idx, DrawingCurve)`` pairs from ``view.DrawingCurves`` (property or callable)."""
-    raw_attr = getattr(view, "DrawingCurves", None)
+    """Return 1-based ``(idx, DrawingCurve)`` pairs from ``view.DrawingCurves`` (callable or property).
+
+    Handles late-bound Inventor 2021 (Major 25) ``view.DrawingCurves([ModelObject])`` methods,
+    live COM ``CDispatch`` collection proxies (where ``callable()`` is True due to ``__call__``),
+    and property-style collection or list mocks in unit tests.
+    """
+    try:
+        raw_attr = getattr(view, "DrawingCurves", None)
+    except Exception:
+        return []
     if raw_attr is None:
         return []
-    curves_col = raw_attr
-    if callable(raw_attr):
-        try:
-            curves_col = raw_attr(model_obj) if model_obj is not None else raw_attr()
-        except Exception:
-            if model_obj is not None:
+
+    curves_col: Any = None
+    if model_obj is None:
+        if _is_com_collection(raw_attr) or isinstance(raw_attr, (list, tuple)):
+            curves_col = raw_attr
+        elif callable(raw_attr):
+            try:
+                curves_col = raw_attr()
+            except Exception:
+                return []
+    else:
+        if callable(raw_attr) and not _is_com_collection(raw_attr):
+            try:
+                curves_col = raw_attr(model_obj)
+            except Exception:
                 try:
                     curves_col = raw_attr()
                 except Exception:
                     return []
-            else:
-                return []
-    if curves_col is None or int(getattr(curves_col, "Count", 0) or 0) == 0:
+        elif _is_com_collection(raw_attr) or isinstance(raw_attr, (list, tuple)):
+            curves_col = raw_attr
+
+    if curves_col is None:
         return []
-    return list(iter_com_collection(curves_col))
+    if _is_com_collection(curves_col):
+        try:
+            if int(getattr(curves_col, "Count", 0) or 0) == 0:
+                return []
+            return list(iter_com_collection(curves_col))
+        except Exception:
+            return []
+    if isinstance(curves_col, (list, tuple)):
+        return list(enumerate(curves_col, start=1))
+    return []
 
 
 def _is_visible_drawing_curve(curve: Any) -> bool:

@@ -56,6 +56,7 @@ try:
     from inv_drawing_spec import (
         format_tcvn_decimal,
         get_standards_root,
+        load_stv_paper_formats,
         query_stv_script,
     )
     from inv_enums import (
@@ -92,6 +93,7 @@ except ImportError:
     from .inv_drawing_spec import (  # type: ignore[no-redef]
         format_tcvn_decimal,
         get_standards_root,
+        load_stv_paper_formats,
         query_stv_script,
     )
     from .inv_enums import (  # type: ignore[no-redef]
@@ -528,6 +530,38 @@ def _build_leader_object_collection(
     return collection, points_cm, attached
 
 
+def _is_com_collection(obj: Any) -> bool:
+    """Return True if *obj* already exposes a 1-based Inventor COM collection (.Count + .Item)."""
+    if obj is None:
+        return False
+    try:
+        raw_count = getattr(obj, "Count", None)
+        if raw_count is None or isinstance(raw_count, bool):
+            return False
+        int(raw_count)
+        return hasattr(obj, "Item")
+    except Exception:
+        return False
+
+
+def _resolve_view_drawing_curves(view: Any) -> Any | None:
+    """Resolve ``view.DrawingCurves`` supporting both Major 25 callable methods and property mocks."""
+    try:
+        raw_attr = getattr(view, "DrawingCurves", None)
+    except Exception:
+        return None
+    if raw_attr is None:
+        return None
+    if _is_com_collection(raw_attr) or isinstance(raw_attr, (list, tuple)):
+        return raw_attr
+    if callable(raw_attr):
+        try:
+            return raw_attr()
+        except Exception:
+            return None
+    return None
+
+
 def _resolve_nearest_curve_intent(
     sheet: Any,
     view: Any,
@@ -537,16 +571,30 @@ def _resolve_nearest_curve_intent(
     curve_index: int | None = None,
 ) -> Any | None:
     """Resolve a ``GeometryIntent`` on ``view`` by explicit 1-based index or nearest curve midpoint."""
-    curves = getattr(view, "DrawingCurves", None)
-    if curves is None or int(getattr(curves, "Count", 0)) == 0:
+    curves = _resolve_view_drawing_curves(view)
+    if curves is None:
+        return None
+    if _is_com_collection(curves):
+        if int(getattr(curves, "Count", 0) or 0) == 0:
+            return None
+        indexed_curves = list(iter_com_collection(curves))
+    elif isinstance(curves, (list, tuple)):
+        if not curves:
+            return None
+        indexed_curves = list(enumerate(curves, start=1))
+    else:
         return None
 
     chosen_curve = None
     if curve_index is not None:
-        chosen_curve = get_com_item(curves, int(curve_index))
+        idx_want = int(curve_index)
+        if _is_com_collection(curves):
+            chosen_curve = get_com_item(curves, idx_want)
+        elif 1 <= idx_want <= len(indexed_curves):
+            chosen_curve = indexed_curves[idx_want - 1][1]
     else:
         best_dist = float("inf")
-        for _idx, curve in iter_com_collection(curves):
+        for _idx, curve in indexed_curves:
             pt = getattr(curve, "MidPoint", None) or getattr(curve, "CenterPoint", None) or getattr(curve, "StartPoint", None)
             if pt is None:
                 continue
@@ -1176,6 +1224,91 @@ def add_feature_control_frame(
 # 3. Surface Texture Symbol (Sheet.SurfaceTextureSymbols)
 # ---------------------------------------------------------------------------
 
+# Default clearances from the active sheet's KV border for standalone majority roughness ("Ra X,X (√)")
+# Ensures the closing parenthesis ")" never touches the right KV frame on A3/A4 sheets (STV B03 / C01).
+MAJORITY_ROUGHNESS_RIGHT_CLEARANCE_MM: float = 45.0
+MAJORITY_ROUGHNESS_TOP_CLEARANCE_MM: float = 16.0
+
+
+def _resolve_kv_border_bounds_mm(sheet: Any) -> dict[str, float]:
+    """Resolve the active sheet's KV border box ``{left, bottom, right, top}`` in mm."""
+    # 1. Prefer live Sheet.Border.RangeBox (cm -> mm) when valid and finite
+    border = getattr(sheet, "Border", None)
+    rbox = getattr(border, "RangeBox", None) if border is not None else None
+    if rbox is not None:
+        min_pt = getattr(rbox, "MinPoint", None)
+        max_pt = getattr(rbox, "MaxPoint", None)
+        if min_pt is not None and max_pt is not None:
+            try:
+                x0 = cm_to_mm(float(min_pt.X))
+                y0 = cm_to_mm(float(min_pt.Y))
+                x1 = cm_to_mm(float(max_pt.X))
+                y1 = cm_to_mm(float(max_pt.Y))
+                if (
+                    all(math.isfinite(v) and abs(v) < 1e6 for v in (x0, y0, x1, y1))
+                    and x1 > x0 + 10.0
+                    and y1 > y0 + 10.0
+                ):
+                    return {
+                        "left": round(min(x0, x1), 4),
+                        "bottom": round(min(y0, y1), 4),
+                        "right": round(max(x0, x1), 4),
+                        "top": round(max(y0, y1), 4),
+                    }
+            except Exception:
+                pass
+
+    # 2. Fallback to sheet Width/Height minus STV C01 margins (left=20 mm, right/top/bottom=5 mm)
+    left_m, right_m, top_m, bottom_m = 20.0, 5.0, 5.0, 5.0
+    try:
+        margins = load_stv_paper_formats().get("margins_mm") or {}
+        left_m = float(margins.get("left", 20.0))
+        right_m = float(margins.get("right", 5.0))
+        top_m = float(margins.get("top", 5.0))
+        bottom_m = float(margins.get("bottom", 5.0))
+    except Exception:
+        pass
+
+    sheet_w_mm = 0.0
+    sheet_h_mm = 0.0
+    try:
+        raw_w = getattr(sheet, "Width", None)
+        raw_h = getattr(sheet, "Height", None)
+        if raw_w is not None and raw_h is not None:
+            sheet_w_mm = cm_to_mm(float(raw_w))
+            sheet_h_mm = cm_to_mm(float(raw_h))
+    except Exception:
+        sheet_w_mm, sheet_h_mm = 0.0, 0.0
+
+    if not (math.isfinite(sheet_w_mm) and math.isfinite(sheet_h_mm) and sheet_w_mm > left_m + right_m + 10.0 and sheet_h_mm > top_m + bottom_m + 10.0):
+        # Default fallback to A3 landscape (420 x 297 mm -> KV border 415 x 292 mm)
+        sheet_w_mm, sheet_h_mm = 420.0, 297.0
+
+    return {
+        "left": round(left_m, 4),
+        "bottom": round(bottom_m, 4),
+        "right": round(sheet_w_mm - right_m, 4),
+        "top": round(sheet_h_mm - top_m, 4),
+    }
+
+
+def _compute_majority_roughness_anchor_mm(
+    sheet: Any,
+    *,
+    right_clearance_mm: float = MAJORITY_ROUGHNESS_RIGHT_CLEARANCE_MM,
+    top_clearance_mm: float = MAJORITY_ROUGHNESS_TOP_CLEARANCE_MM,
+) -> tuple[tuple[float, float], dict[str, float]]:
+    """Compute a safe upper-right anchor ``(x_mm, y_mm)`` inside the KV border for majority roughness.
+
+    Leaves at least ``45 mm`` horizontal clearance from ``border_right_mm`` and ``16 mm`` vertical
+    clearance below ``border_top_mm`` (e.g. ``[370.0, 276.0] mm`` on A3 landscape 415 x 292 mm KV)
+    so the full ``Ra X,X (√)`` glyph width never clips the right border frame.
+    """
+    bounds = _resolve_kv_border_bounds_mm(sheet)
+    x_mm = round(max(bounds["left"] + 5.0, bounds["right"] - float(right_clearance_mm)), 4)
+    y_mm = round(max(bounds["bottom"] + 5.0, bounds["top"] - float(top_clearance_mm)), 4)
+    return (x_mm, y_mm), bounds
+
 
 def add_surface_texture_symbol(
     app: Any,
@@ -1284,7 +1417,14 @@ def add_surface_texture_symbol(
                 f"Rz {rz_num_str} um is not in STV B03 §2 preferred Rz series; confirm machining requirement."
             )
 
-    pts_mm = _normalize_leader_points_mm(leader_points_mm, target_point_mm)
+    default_majority_anchor = False
+    majority_border_bounds: dict[str, float] | None = None
+    if bool(majority) and leader_points_mm is None and target_point_mm is None:
+        anchor_mm, majority_border_bounds = _compute_majority_roughness_anchor_mm(sheet)
+        pts_mm = [anchor_mm]
+        default_majority_anchor = True
+    else:
+        pts_mm = _normalize_leader_points_mm(leader_points_mm, target_point_mm)
     leader_col, pts_cm, attached = _build_leader_object_collection(
         app,
         sheet,
@@ -1369,6 +1509,8 @@ def add_surface_texture_symbol(
         "lay_direction_enum": lay_enum,
         "all_around": bool(all_around),
         "majority": bool(majority),
+        "default_majority_anchor": default_majority_anchor,
+        "border_bounds_mm": majority_border_bounds,
         "force_tail": effective_force_tail,
         "leader_points_mm": [[round(x, 4), round(y, 4)] for x, y in pts_mm],
         "leader_points_cm": pts_cm,

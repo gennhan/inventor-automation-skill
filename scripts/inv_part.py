@@ -891,6 +891,745 @@ def sketch_centerline(
     )
 
 
+def _sketch_point_xy_cm(sp: Any) -> tuple[float, float] | None:
+    """Read (x_cm, y_cm) from an Inventor SketchPoint or Point2d safely."""
+    geom = getattr(sp, "Geometry", sp)
+    if geom is None:
+        return None
+    try:
+        x = float(geom.X)
+        y = float(geom.Y)
+        if math.isfinite(x) and math.isfinite(y):
+            return x, y
+    except Exception:
+        pass
+    return None
+
+
+def _safe_add_gc(gc: Any, method_name: str, *args: Any) -> bool:
+    """Safely invoke a GeometricConstraints.Add* method without aborting on over-constraint."""
+    if gc is None:
+        return False
+    fn = getattr(gc, method_name, None)
+    if not callable(fn):
+        return False
+    try:
+        fn(*args)
+        return True
+    except Exception:
+        return False
+
+
+def _safe_add_two_point_dim(
+    app: Any,
+    dc: Any,
+    p1: Any,
+    p2: Any,
+    orientation_code: int,
+    text_x_mm: float,
+    text_y_mm: float,
+    *,
+    driven: bool = False,
+) -> bool:
+    """Safely add a driving TwoPointDistanceDimConstraint (mm -> cm) without aborting on over-constraint."""
+    if dc is None or p1 is None or p2 is None:
+        return False
+    fn = getattr(dc, "AddTwoPointDistance", None)
+    if not callable(fn):
+        return False
+    try:
+        fn(p1, p2, int(orientation_code), _pt2d(app, text_x_mm, text_y_mm), bool(driven))
+        return True
+    except Exception:
+        return False
+
+
+def _safe_add_diameter_dim(
+    app: Any,
+    dc: Any,
+    entity: Any,
+    text_x_mm: float,
+    text_y_mm: float,
+    *,
+    driven: bool = False,
+) -> bool:
+    """Safely add a driving DiameterDimConstraint (mm -> cm) without aborting on over-constraint."""
+    if dc is None or entity is None:
+        return False
+    fn = getattr(dc, "AddDiameter", None)
+    if not callable(fn):
+        return False
+    try:
+        fn(entity, _pt2d(app, text_x_mm, text_y_mm), bool(driven))
+        return True
+    except Exception:
+        return False
+
+
+def _project_sketch_origin_point(sk: Any) -> Any | None:
+    """Reuse or project the Origin center point (0, 0) onto a PlanarSketch."""
+    pts_col = getattr(sk, "SketchPoints", None)
+    if pts_col is not None:
+        try:
+            for _idx, sp in iter_com_collection(pts_col):
+                is_ref = bool(getattr(sp, "Reference", False)) or (
+                    getattr(sp, "ReferencedEntity", None) is not None
+                )
+                if not is_ref:
+                    continue
+                xy = _sketch_point_xy_cm(sp)
+                if xy is not None and math.hypot(xy[0], xy[1]) <= 1e-5:
+                    return sp
+        except Exception:
+            pass
+
+    add_proj = getattr(sk, "AddByProjectingEntity", None)
+    if not callable(add_proj):
+        return None
+
+    candidates: list[Any] = []
+    comp_def = getattr(sk, "Parent", None)
+    work_points = getattr(comp_def, "WorkPoints", None) if comp_def is not None else None
+    if work_points is not None:
+        try:
+            if int(getattr(work_points, "Count", 0) or 0) >= 1:
+                candidates.append(get_com_item(work_points, 1))
+        except Exception:
+            pass
+    sk_origin = getattr(sk, "OriginPoint", None)
+    if sk_origin is not None:
+        candidates.append(sk_origin)
+
+    for cand in candidates:
+        try:
+            projected = add_proj(cand)
+            if projected is not None:
+                return projected
+        except Exception:
+            continue
+    return None
+
+
+def _project_sketch_axis_lines(app: Any, sk: Any) -> tuple[Any | None, Any | None]:
+    """Return projected (horizontal_axis_line, vertical_axis_line) along sketch Y=0 / X=0 if in-plane."""
+    h_axis: Any | None = None
+    v_axis: Any | None = None
+
+    # 1. Reuse existing projected/reference axis lines along Y=0 or X=0
+    lines_col = getattr(sk, "SketchLines", None)
+    if lines_col is not None:
+        try:
+            for _idx, ln in iter_com_collection(lines_col):
+                is_ref = bool(getattr(ln, "Reference", False)) or (
+                    getattr(ln, "ReferencedEntity", None) is not None
+                )
+                if not is_ref:
+                    continue
+                xy1 = _sketch_point_xy_cm(getattr(ln, "StartSketchPoint", None))
+                xy2 = _sketch_point_xy_cm(getattr(ln, "EndSketchPoint", None))
+                if xy1 is None or xy2 is None:
+                    continue
+                if h_axis is None and abs(xy1[1]) <= 1e-4 and abs(xy2[1]) <= 1e-4 and abs(xy2[0] - xy1[0]) > 1e-4:
+                    h_axis = ln
+                elif v_axis is None and abs(xy1[0]) <= 1e-4 and abs(xy2[0]) <= 1e-4 and abs(xy2[1] - xy1[1]) > 1e-4:
+                    v_axis = ln
+        except Exception:
+            pass
+
+    if h_axis is not None and v_axis is not None:
+        return h_axis, v_axis
+
+    add_proj = getattr(sk, "AddByProjectingEntity", None)
+    m2s = getattr(sk, "ModelToSketchSpace", None)
+    comp_def = getattr(sk, "Parent", None)
+    work_axes = getattr(comp_def, "WorkAxes", None) if comp_def is not None else None
+    tg = getattr(app, "TransientGeometry", None) if app is not None else None
+    if not (callable(add_proj) and callable(m2s) and work_axes is not None and tg is not None):
+        return h_axis, v_axis
+
+    try:
+        origin_2d = m2s(tg.CreatePoint(0.0, 0.0, 0.0))
+        ox, oy = float(origin_2d.X), float(origin_2d.Y)
+        axis_vectors = ((1, (1.0, 0.0, 0.0)), (2, (0.0, 1.0, 0.0)), (3, (0.0, 0.0, 1.0)))
+        wa_count = int(getattr(work_axes, "Count", 0) or 0)
+        for wa_idx, vec in axis_vectors:
+            if wa_idx > wa_count or (h_axis is not None and v_axis is not None):
+                continue
+            tip_2d = m2s(tg.CreatePoint(*vec))
+            dx = float(tip_2d.X) - ox
+            dy = float(tip_2d.Y) - oy
+            if math.hypot(dx, dy) < 1e-3:
+                continue
+            if h_axis is None and abs(dy) <= 1e-4 and abs(oy) <= 1e-4:
+                try:
+                    h_axis = add_proj(get_com_item(work_axes, wa_idx))
+                except Exception:
+                    pass
+            elif v_axis is None and abs(dx) <= 1e-4 and abs(ox) <= 1e-4:
+                try:
+                    v_axis = add_proj(get_com_item(work_axes, wa_idx))
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    return h_axis, v_axis
+
+
+def _constrain_point_to_origin(
+    app: Any,
+    sk: Any,
+    sp: Any,
+    x_mm: float,
+    y_mm: float,
+    origin_sp: Any,
+    *,
+    dim_offset_mm: float = 8.0,
+) -> tuple[int, int]:
+    """Constrain a SketchPoint at (x_mm, y_mm) relative to origin_sp; returns (dims_added, gcs_added)."""
+    if sp is None or origin_sp is None:
+        return 0, 0
+    gc = getattr(sk, "GeometricConstraints", None)
+    dc = getattr(sk, "DimensionConstraints", None)
+    dims_added = 0
+    gcs_added = 0
+
+    if abs(x_mm) <= 1e-6 and abs(y_mm) <= 1e-6:
+        if _safe_add_gc(gc, "AddCoincident", sp, origin_sp):
+            gcs_added += 1
+        return dims_added, gcs_added
+
+    if abs(x_mm) <= 1e-6:
+        if _safe_add_gc(gc, "AddVerticalAlign", sp, origin_sp):
+            gcs_added += 1
+    else:
+        if _safe_add_two_point_dim(
+            app,
+            dc,
+            origin_sp,
+            sp,
+            int(DimensionOrientationEnum.kHorizontalDim),
+            x_mm / 2.0,
+            y_mm - dim_offset_mm,
+        ):
+            dims_added += 1
+
+    if abs(y_mm) <= 1e-6:
+        if _safe_add_gc(gc, "AddHorizontalAlign", sp, origin_sp):
+            gcs_added += 1
+    else:
+        if _safe_add_two_point_dim(
+            app,
+            dc,
+            origin_sp,
+            sp,
+            int(DimensionOrientationEnum.kVerticalDim),
+            x_mm + dim_offset_mm,
+            y_mm / 2.0,
+        ):
+            dims_added += 1
+
+    return dims_added, gcs_added
+
+
+def _constrain_rectangle_entities(
+    app: Any,
+    sk: Any,
+    entities: Any,
+    *,
+    cx_mm: float,
+    cy_mm: float,
+    width_mm: float,
+    height_mm: float,
+    centered: bool,
+) -> dict[str, int]:
+    """Add driving width/height dimensions and origin/symmetry constraints to a rectangle sketch."""
+    dc = getattr(sk, "DimensionConstraints", None)
+    gc = getattr(sk, "GeometricConstraints", None)
+    dims_added = 0
+    gcs_added = 0
+
+    if entities is None or (dc is None and gc is None):
+        return {"dimensions_added": 0, "constraints_added": 0}
+
+    h_lines: list[tuple[float, Any, Any, Any]] = []
+    v_lines: list[tuple[float, Any, Any, Any]] = []
+    corner_pts: list[tuple[float, float, Any]] = []
+    seen_corner_keys: set[tuple[int, int]] = set()
+
+    try:
+        items = [ent for _idx, ent in iter_com_collection(entities)]
+    except Exception:
+        items = list(entities) if isinstance(entities, (list, tuple)) else []
+
+    for ent in items:
+        if bool(getattr(ent, "Construction", False)):
+            continue
+        p1 = getattr(ent, "StartSketchPoint", None)
+        p2 = getattr(ent, "EndSketchPoint", None)
+        if p1 is None or p2 is None:
+            continue
+        xy1 = _sketch_point_xy_cm(p1)
+        xy2 = _sketch_point_xy_cm(p2)
+        if xy1 is None or xy2 is None:
+            continue
+        dx = abs(xy2[0] - xy1[0])
+        dy = abs(xy2[1] - xy1[1])
+        if dy <= 1e-5 and dx > 1e-5:
+            h_lines.append(((xy1[1] + xy2[1]) / 2.0, ent, p1, p2))
+        elif dx <= 1e-5 and dy > 1e-5:
+            v_lines.append(((xy1[0] + xy2[0]) / 2.0, ent, p1, p2))
+        for sp, (px, py) in ((p1, xy1), (p2, xy2)):
+            key = (round(px * 10000), round(py * 10000))
+            if key not in seen_corner_keys:
+                seen_corner_keys.add(key)
+                corner_pts.append((px, py, sp))
+
+    h_lines.sort(key=lambda item: item[0])
+    v_lines.sort(key=lambda item: item[0])
+
+    x_lo = cx_mm - width_mm / 2.0
+    y_lo = cy_mm - height_mm / 2.0
+    offset_w = max(8.0, height_mm * 0.12)
+    offset_h = max(8.0, width_mm * 0.12)
+
+    # 1. Driving Width & Height linear dimensions
+    if h_lines:
+        _y_bot, _h_bot_line, hp1, hp2 = h_lines[0]
+        if _safe_add_two_point_dim(
+            app,
+            dc,
+            hp1,
+            hp2,
+            int(DimensionOrientationEnum.kHorizontalDim),
+            cx_mm,
+            y_lo - offset_w,
+        ):
+            dims_added += 1
+    if v_lines:
+        _x_right, _v_right_line, vp1, vp2 = v_lines[-1]
+        if _safe_add_two_point_dim(
+            app,
+            dc,
+            vp1,
+            vp2,
+            int(DimensionOrientationEnum.kVerticalDim),
+            cx_mm + width_mm / 2.0 + offset_h,
+            cy_mm,
+        ):
+            dims_added += 1
+
+    # 2. Origin / symmetry constraints so the rectangle sketch is fully constrained
+    origin_sp = _project_sketch_origin_point(sk)
+    bl_sp = min(corner_pts, key=lambda item: (item[0] + item[1], item[0], item[1]))[2] if corner_pts else None
+
+    if centered:
+        # Locate center SketchPoint created by AddAsTwoPointCenteredRectangle (if present)
+        center_sp = None
+        target_cx_cm = mm_to_cm(cx_mm)
+        target_cy_cm = mm_to_cm(cy_mm)
+        pts_col = getattr(sk, "SketchPoints", None)
+        if pts_col is not None:
+            try:
+                for _idx, sp in iter_com_collection(pts_col):
+                    if sp is origin_sp or bool(getattr(sp, "Reference", False)):
+                        continue
+                    xy = _sketch_point_xy_cm(sp)
+                    if xy is None:
+                        continue
+                    if math.hypot(xy[0] - target_cx_cm, xy[1] - target_cy_cm) <= 1e-4:
+                        if (round(xy[0] * 10000), round(xy[1] * 10000)) not in seen_corner_keys:
+                            center_sp = sp
+                            break
+            except Exception:
+                pass
+
+        if center_sp is not None and origin_sp is not None:
+            d_add, g_add = _constrain_point_to_origin(app, sk, center_sp, cx_mm, cy_mm, origin_sp)
+            dims_added += d_add
+            gcs_added += g_add
+        elif abs(cx_mm) <= 1e-6 and abs(cy_mm) <= 1e-6:
+            h_axis, v_axis = _project_sketch_axis_lines(app, sk)
+            sym_x_ok = False
+            sym_y_ok = False
+            if v_axis is not None and len(v_lines) >= 2:
+                sym_x_ok = _safe_add_gc(gc, "AddSymmetry", v_lines[0][1], v_lines[-1][1], v_axis)
+                if sym_x_ok:
+                    gcs_added += 1
+            if h_axis is not None and len(h_lines) >= 2:
+                sym_y_ok = _safe_add_gc(gc, "AddSymmetry", h_lines[0][1], h_lines[-1][1], h_axis)
+                if sym_y_ok:
+                    gcs_added += 1
+            if not sym_x_ok and origin_sp is not None and bl_sp is not None:
+                if _safe_add_two_point_dim(
+                    app,
+                    dc,
+                    origin_sp,
+                    bl_sp,
+                    int(DimensionOrientationEnum.kHorizontalDim),
+                    x_lo / 2.0,
+                    y_lo - offset_w * 1.6,
+                ):
+                    dims_added += 1
+            if not sym_y_ok and origin_sp is not None and bl_sp is not None:
+                if _safe_add_two_point_dim(
+                    app,
+                    dc,
+                    origin_sp,
+                    bl_sp,
+                    int(DimensionOrientationEnum.kVerticalDim),
+                    x_lo - offset_h,
+                    y_lo / 2.0,
+                ):
+                    dims_added += 1
+        elif origin_sp is not None and bl_sp is not None:
+            d_add, g_add = _constrain_point_to_origin(app, sk, bl_sp, x_lo, y_lo, origin_sp)
+            dims_added += d_add
+            gcs_added += g_add
+    else:
+        if origin_sp is not None and bl_sp is not None:
+            d_add, g_add = _constrain_point_to_origin(app, sk, bl_sp, x_lo, y_lo, origin_sp)
+            dims_added += d_add
+            gcs_added += g_add
+
+    return {"dimensions_added": dims_added, "constraints_added": gcs_added}
+
+
+def _constrain_circle_entity(
+    app: Any,
+    sk: Any,
+    circle: Any,
+    *,
+    cx_mm: float,
+    cy_mm: float,
+    radius_mm: float,
+) -> dict[str, int]:
+    """Add a driving diameter dimension and origin constraints to a SketchCircle."""
+    dc = getattr(sk, "DimensionConstraints", None)
+    dims_added = 0
+    gcs_added = 0
+
+    if _safe_add_diameter_dim(
+        app,
+        dc,
+        circle,
+        cx_mm + radius_mm * 0.8 + 5.0,
+        cy_mm + radius_mm * 0.8 + 5.0,
+    ):
+        dims_added += 1
+
+    center_sp = getattr(circle, "CenterSketchPoint", None)
+    origin_sp = _project_sketch_origin_point(sk)
+    if center_sp is not None and origin_sp is not None:
+        d_add, g_add = _constrain_point_to_origin(
+            app,
+            sk,
+            center_sp,
+            cx_mm,
+            cy_mm,
+            origin_sp,
+            dim_offset_mm=max(8.0, radius_mm + 5.0),
+        )
+        dims_added += d_add
+        gcs_added += g_add
+
+    return {"dimensions_added": dims_added, "constraints_added": gcs_added}
+
+
+def constrain_hole_center_points(
+    app: Any,
+    sk_or_ref: Any,
+    sketch_points: Sequence[Any],
+    centers_mm: Sequence[Sequence[float]],
+) -> dict[str, Any]:
+    """Add driving pitch-to-pitch and origin/symmetry constraints to hole-center SketchPoints.
+
+    Recognizes single holes, rectangular bolt grids (such as symmetric 2x2 patterns emitting
+    clean X x Y pitch dimensions like 90 x 50 mm), linear rows/columns, and general multi-hole
+    layouts. Every COM constraint/dimension call is guarded so over-constraining never aborts.
+    """
+    sk = sk_or_ref.sketch if isinstance(sk_or_ref, SketchSelectionRef) else sk_or_ref
+    pts = list(sketch_points)
+    coords = [(float(c[0]), float(c[1])) for c in centers_mm]
+    if not pts or len(pts) != len(coords):
+        return {"dimensions_added": 0, "constraints_added": 0, "pattern_kind": "empty"}
+
+    gc = getattr(sk, "GeometricConstraints", None)
+    dc = getattr(sk, "DimensionConstraints", None)
+    origin_sp = _project_sketch_origin_point(sk)
+    dims_added = 0
+    gcs_added = 0
+
+    # 1. Single hole center
+    if len(pts) == 1:
+        d_add, g_add = _constrain_point_to_origin(app, sk, pts[0], coords[0][0], coords[0][1], origin_sp)
+        return {
+            "dimensions_added": d_add,
+            "constraints_added": g_add,
+            "pattern_kind": "single",
+        }
+
+    # Group distinct X and Y values within 1e-3 mm tolerance to detect grids / rows / columns
+    def _cluster_vals(values: list[float], tol: float = 1e-3) -> list[float]:
+        clusters: list[float] = []
+        for v in sorted(values):
+            if not clusters or abs(v - clusters[-1]) > tol:
+                clusters.append(v)
+        return clusters
+
+    xs = _cluster_vals([c[0] for c in coords])
+    ys = _cluster_vals([c[1] for c in coords])
+
+    def _nearest_index(val: float, grid: list[float]) -> int:
+        return min(range(len(grid)), key=lambda i: abs(grid[i] - val))
+
+    # 2. Rectangular grid pattern (e.g. 2x2 symmetric 4-hole bolt pattern -> 90 x 50 pitch)
+    if len(xs) >= 2 and len(ys) >= 2 and len(xs) * len(ys) == len(pts):
+        grid: dict[tuple[int, int], tuple[Any, float, float]] = {}
+        valid_grid = True
+        for sp, (x_mm, y_mm) in zip(pts, coords):
+            ix = _nearest_index(x_mm, xs)
+            iy = _nearest_index(y_mm, ys)
+            if abs(x_mm - xs[ix]) > 1e-3 or abs(y_mm - ys[iy]) > 1e-3 or (ix, iy) in grid:
+                valid_grid = False
+                break
+            grid[(ix, iy)] = (sp, x_mm, y_mm)
+
+        if valid_grid:
+            nx, ny = len(xs), len(ys)
+            # Align each row horizontally and each column vertically
+            for iy in range(ny):
+                ref_sp = grid[(0, iy)][0]
+                for ix in range(1, nx):
+                    if _safe_add_gc(gc, "AddHorizontalAlign", ref_sp, grid[(ix, iy)][0]):
+                        gcs_added += 1
+            for ix in range(nx):
+                ref_sp = grid[(ix, 0)][0]
+                for iy in range(1, ny):
+                    if _safe_add_gc(gc, "AddVerticalAlign", ref_sp, grid[(ix, iy)][0]):
+                        gcs_added += 1
+
+            # Driving pitch-to-pitch X dimensions along bottom row
+            for ix in range(nx - 1):
+                sp_a, xa, ya = grid[(ix, 0)]
+                sp_b, xb, _yb = grid[(ix + 1, 0)]
+                if _safe_add_two_point_dim(
+                    app,
+                    dc,
+                    sp_a,
+                    sp_b,
+                    int(DimensionOrientationEnum.kHorizontalDim),
+                    (xa + xb) / 2.0,
+                    ya - 10.0,
+                ):
+                    dims_added += 1
+
+            # Driving pitch-to-pitch Y dimensions along right column
+            for iy in range(ny - 1):
+                sp_a, xa, ya = grid[(nx - 1, iy)]
+                sp_b, _xb, yb = grid[(nx - 1, iy + 1)]
+                if _safe_add_two_point_dim(
+                    app,
+                    dc,
+                    sp_a,
+                    sp_b,
+                    int(DimensionOrientationEnum.kVerticalDim),
+                    xa + 10.0,
+                    (ya + yb) / 2.0,
+                ):
+                    dims_added += 1
+
+            # Anchor pattern relative to origin (prefer symmetry when centered about X/Y axes)
+            bl_sp, x_lo, y_lo = grid[(0, 0)]
+            br_sp, x_hi, _ = grid[(nx - 1, 0)]
+            tl_sp, _, y_hi = grid[(0, ny - 1)]
+            h_axis, v_axis = _project_sketch_axis_lines(app, sk)
+
+            if abs(x_lo + x_hi) <= 1e-3:
+                if v_axis is not None and _safe_add_gc(gc, "AddSymmetry", bl_sp, br_sp, v_axis):
+                    gcs_added += 1
+                elif origin_sp is not None and _safe_add_two_point_dim(
+                    app,
+                    dc,
+                    origin_sp,
+                    br_sp,
+                    int(DimensionOrientationEnum.kHorizontalDim),
+                    x_hi / 2.0,
+                    y_lo - 16.0,
+                ):
+                    dims_added += 1
+            elif origin_sp is not None:
+                if abs(x_lo) <= 1e-6:
+                    if _safe_add_gc(gc, "AddVerticalAlign", bl_sp, origin_sp):
+                        gcs_added += 1
+                elif _safe_add_two_point_dim(
+                    app,
+                    dc,
+                    origin_sp,
+                    bl_sp,
+                    int(DimensionOrientationEnum.kHorizontalDim),
+                    x_lo / 2.0,
+                    y_lo - 16.0,
+                ):
+                    dims_added += 1
+
+            if abs(y_lo + y_hi) <= 1e-3:
+                if h_axis is not None and _safe_add_gc(gc, "AddSymmetry", bl_sp, tl_sp, h_axis):
+                    gcs_added += 1
+                elif origin_sp is not None and _safe_add_two_point_dim(
+                    app,
+                    dc,
+                    origin_sp,
+                    tl_sp,
+                    int(DimensionOrientationEnum.kVerticalDim),
+                    x_lo - 14.0,
+                    y_hi / 2.0,
+                ):
+                    dims_added += 1
+            elif origin_sp is not None:
+                if abs(y_lo) <= 1e-6:
+                    if _safe_add_gc(gc, "AddHorizontalAlign", bl_sp, origin_sp):
+                        gcs_added += 1
+                elif _safe_add_two_point_dim(
+                    app,
+                    dc,
+                    origin_sp,
+                    bl_sp,
+                    int(DimensionOrientationEnum.kVerticalDim),
+                    x_lo - 14.0,
+                    y_lo / 2.0,
+                ):
+                    dims_added += 1
+
+            return {
+                "dimensions_added": dims_added,
+                "constraints_added": gcs_added,
+                "pattern_kind": f"rectangular_grid_{nx}x{ny}",
+            }
+
+    # 3. Linear horizontal row (all holes share same Y)
+    if len(ys) == 1 and len(xs) == len(pts):
+        ordered = sorted(zip(pts, coords), key=lambda item: item[1][0])
+        first_sp, (x0, y0) = ordered[0]
+        last_sp, (x_last, _y_last) = ordered[-1]
+        for idx in range(1, len(ordered)):
+            prev_sp, (px, py) = ordered[idx - 1]
+            cur_sp, (cx_i, _cy_i) = ordered[idx]
+            if _safe_add_gc(gc, "AddHorizontalAlign", first_sp, cur_sp):
+                gcs_added += 1
+            if _safe_add_two_point_dim(
+                app,
+                dc,
+                prev_sp,
+                cur_sp,
+                int(DimensionOrientationEnum.kHorizontalDim),
+                (px + cx_i) / 2.0,
+                py - 10.0,
+            ):
+                dims_added += 1
+        if abs(x0 + x_last) <= 1e-3:
+            _h_ax, v_ax = _project_sketch_axis_lines(app, sk)
+            if v_ax is not None and _safe_add_gc(gc, "AddSymmetry", first_sp, last_sp, v_ax):
+                gcs_added += 1
+            elif origin_sp is not None and _safe_add_two_point_dim(
+                app, dc, origin_sp, last_sp, int(DimensionOrientationEnum.kHorizontalDim), x_last / 2.0, y0 - 16.0
+            ):
+                dims_added += 1
+            if origin_sp is not None:
+                if abs(y0) <= 1e-6:
+                    if _safe_add_gc(gc, "AddHorizontalAlign", first_sp, origin_sp):
+                        gcs_added += 1
+                elif _safe_add_two_point_dim(
+                    app, dc, origin_sp, first_sp, int(DimensionOrientationEnum.kVerticalDim), x0 - 12.0, y0 / 2.0
+                ):
+                    dims_added += 1
+        else:
+            d_add, g_add = _constrain_point_to_origin(app, sk, first_sp, x0, y0, origin_sp)
+            dims_added += d_add
+            gcs_added += g_add
+        return {
+            "dimensions_added": dims_added,
+            "constraints_added": gcs_added,
+            "pattern_kind": "linear_row",
+        }
+
+    # 4. Linear vertical column (all holes share same X)
+    if len(xs) == 1 and len(ys) == len(pts):
+        ordered = sorted(zip(pts, coords), key=lambda item: item[1][1])
+        first_sp, (x0, y0) = ordered[0]
+        last_sp, (_x_last, y_last) = ordered[-1]
+        for idx in range(1, len(ordered)):
+            prev_sp, (px, py) = ordered[idx - 1]
+            cur_sp, (_cx_i, cy_i) = ordered[idx]
+            if _safe_add_gc(gc, "AddVerticalAlign", first_sp, cur_sp):
+                gcs_added += 1
+            if _safe_add_two_point_dim(
+                app,
+                dc,
+                prev_sp,
+                cur_sp,
+                int(DimensionOrientationEnum.kVerticalDim),
+                px + 10.0,
+                (py + cy_i) / 2.0,
+            ):
+                dims_added += 1
+        if abs(y0 + y_last) <= 1e-3:
+            h_ax, _v_ax = _project_sketch_axis_lines(app, sk)
+            if h_ax is not None and _safe_add_gc(gc, "AddSymmetry", first_sp, last_sp, h_ax):
+                gcs_added += 1
+            elif origin_sp is not None and _safe_add_two_point_dim(
+                app, dc, origin_sp, last_sp, int(DimensionOrientationEnum.kVerticalDim), x0 + 16.0, y_last / 2.0
+            ):
+                dims_added += 1
+            if origin_sp is not None:
+                if abs(x0) <= 1e-6:
+                    if _safe_add_gc(gc, "AddVerticalAlign", first_sp, origin_sp):
+                        gcs_added += 1
+                elif _safe_add_two_point_dim(
+                    app, dc, origin_sp, first_sp, int(DimensionOrientationEnum.kHorizontalDim), x0 / 2.0, y0 - 12.0
+                ):
+                    dims_added += 1
+        else:
+            d_add, g_add = _constrain_point_to_origin(app, sk, first_sp, x0, y0, origin_sp)
+            dims_added += d_add
+            gcs_added += g_add
+        return {
+            "dimensions_added": dims_added,
+            "constraints_added": gcs_added,
+            "pattern_kind": "linear_column",
+        }
+
+    # 5. General multi-hole layout (constrain each point to origin, or relative to pts[0] if no origin_sp)
+    if origin_sp is not None:
+        for sp, (x_mm, y_mm) in zip(pts, coords):
+            d_add, g_add = _constrain_point_to_origin(app, sk, sp, x_mm, y_mm, origin_sp)
+            dims_added += d_add
+            gcs_added += g_add
+    else:
+        ref_sp = pts[0]
+        rx, ry = coords[0]
+        for sp, (x_mm, y_mm) in zip(pts[1:], coords[1:]):
+            if abs(x_mm - rx) > 1e-6:
+                if _safe_add_two_point_dim(
+                    app, dc, ref_sp, sp, int(DimensionOrientationEnum.kHorizontalDim), (rx + x_mm) / 2.0, y_mm - 8.0
+                ):
+                    dims_added += 1
+            elif _safe_add_gc(gc, "AddVerticalAlign", ref_sp, sp):
+                gcs_added += 1
+            if abs(y_mm - ry) > 1e-6:
+                if _safe_add_two_point_dim(
+                    app, dc, ref_sp, sp, int(DimensionOrientationEnum.kVerticalDim), x_mm + 8.0, (ry + y_mm) / 2.0
+                ):
+                    dims_added += 1
+            elif _safe_add_gc(gc, "AddHorizontalAlign", ref_sp, sp):
+                gcs_added += 1
+
+    return {
+        "dimensions_added": dims_added,
+        "constraints_added": gcs_added,
+        "pattern_kind": "general_multi_point",
+    }
+
+
 def sketch_rectangle(
     app: Any,
     sk_or_ref: Any,
@@ -898,8 +1637,15 @@ def sketch_rectangle(
     cy_mm: float,
     width_mm: float,
     height_mm: float,
+    *,
+    add_dimensions: bool = True,
 ) -> Any:
-    """Draw a center-referenced rectangle (width_mm x height_mm) around ``(cx_mm, cy_mm)``."""
+    """Draw a center-referenced rectangle (width_mm x height_mm) around ``(cx_mm, cy_mm)``.
+
+    Automatically adds driving width/height linear dimensions and origin/symmetry constraints
+    when ``add_dimensions=True`` so sketches remain fully constrained and 2D Retrieve pulls
+    overall part dimensions.
+    """
     sk = sk_or_ref.sketch if isinstance(sk_or_ref, SketchSelectionRef) else sk_or_ref
     cx = _require_finite("cx_mm", cx_mm)
     cy = _require_finite("cy_mm", cy_mm)
@@ -915,6 +1661,17 @@ def sketch_rectangle(
             _pt2d(app, cx - w / 2.0, cy - h / 2.0),
             _pt2d(app, cx + w / 2.0, cy + h / 2.0),
         )
+    if add_dimensions:
+        _constrain_rectangle_entities(
+            app,
+            sk,
+            entities,
+            cx_mm=cx,
+            cy_mm=cy,
+            width_mm=w,
+            height_mm=h,
+            centered=True,
+        )
     if isinstance(sk_or_ref, SketchSelectionRef):
         sk_or_ref.entities.append(entities)
     return entities
@@ -927,8 +1684,14 @@ def sketch_corner_rectangle(
     y1_mm: float,
     x2_mm: float,
     y2_mm: float,
+    *,
+    add_dimensions: bool = True,
 ) -> Any:
-    """Draw a two-point corner rectangle from ``(x1_mm, y1_mm)`` to ``(x2_mm, y2_mm)``."""
+    """Draw a two-point corner rectangle from ``(x1_mm, y1_mm)`` to ``(x2_mm, y2_mm)``.
+
+    Automatically adds driving width/height linear dimensions and origin constraints when
+    ``add_dimensions=True``.
+    """
     sk = sk_or_ref.sketch if isinstance(sk_or_ref, SketchSelectionRef) else sk_or_ref
     x1 = _require_finite("x1_mm", x1_mm)
     y1 = _require_finite("y1_mm", y1_mm)
@@ -937,6 +1700,17 @@ def sketch_corner_rectangle(
     if abs(x2 - x1) <= 1e-9 or abs(y2 - y1) <= 1e-9:
         raise ValueError("sketch_corner_rectangle requires non-zero width and height.")
     entities = sk.SketchLines.AddAsTwoPointRectangle(_pt2d(app, x1, y1), _pt2d(app, x2, y2))
+    if add_dimensions:
+        _constrain_rectangle_entities(
+            app,
+            sk,
+            entities,
+            cx_mm=(x1 + x2) / 2.0,
+            cy_mm=(y1 + y2) / 2.0,
+            width_mm=abs(x2 - x1),
+            height_mm=abs(y2 - y1),
+            centered=False,
+        )
     if isinstance(sk_or_ref, SketchSelectionRef):
         sk_or_ref.entities.append(entities)
     return entities
@@ -950,16 +1724,25 @@ def sketch_circle(
     radius_mm: float,
     *,
     construction: bool = False,
+    add_dimensions: bool = True,
 ) -> Any:
-    """Draw a 2D SketchCircle centered at ``(cx_mm, cy_mm)`` with ``radius_mm``."""
+    """Draw a 2D SketchCircle centered at ``(cx_mm, cy_mm)`` with ``radius_mm``.
+
+    Automatically adds a driving diameter dimension and center-to-origin constraint for
+    non-construction circles when ``add_dimensions=True``.
+    """
     sk = sk_or_ref.sketch if isinstance(sk_or_ref, SketchSelectionRef) else sk_or_ref
+    cx = _require_finite("cx_mm", cx_mm)
+    cy = _require_finite("cy_mm", cy_mm)
     r = _require_positive("radius_mm", radius_mm)
-    circle = sk.SketchCircles.AddByCenterRadius(_pt2d(app, cx_mm, cy_mm), mm_to_cm(r))
+    circle = sk.SketchCircles.AddByCenterRadius(_pt2d(app, cx, cy), mm_to_cm(r))
     if construction:
         try:
             circle.Construction = True
         except Exception:
             pass
+    elif add_dimensions:
+        _constrain_circle_entity(app, sk, circle, cx_mm=cx, cy_mm=cy, radius_mm=r)
     if isinstance(sk_or_ref, SketchSelectionRef):
         sk_or_ref.entities.append(circle)
     return circle
@@ -2100,8 +2883,14 @@ def sketch_and_extrude(
     sketch_name: str | None = None,
     feature_name: str | None = None,
     audit_sketch: bool = True,
+    prefer_hole_feature: bool = True,
 ) -> tuple[Any, dict[str, Any]]:
-    """Create a 2D sketch profile on a plane/face and immediately extrude it in one atomic flow."""
+    """Create a 2D sketch profile on a plane/face and immediately extrude it in one atomic flow.
+
+    For standard cylindrical through/blind cuts (``shape='circle'``, ``operation='cut'``,
+    zero taper, positive/negative direction), prefers native ``HoleFeatures`` when
+    ``prefer_hole_feature=True`` so 2D ``HoleThreadNotes.Add`` emits automatic hole callouts.
+    """
     shape_key = str(shape or "").strip().lower()
     if shape_key not in {"circle", "rectangle", "corner_rectangle", "slot", "polygon"}:
         raise ValueError(
@@ -2122,6 +2911,61 @@ def sketch_and_extrude(
             raise ValueError("shape='slot' requires width_mm (or radius_mm as half-width).")
     if shape_key == "polygon" and radius_mm is None:
         raise ValueError("shape='polygon' requires radius_mm.")
+
+    op_key = str(operation or "join").strip().lower()
+    ext_key = str(extent_type or "distance").strip().lower()
+    dir_key = str(direction or "positive").strip().lower()
+    taper_val = _require_finite("taper_angle_deg", taper_angle_deg)
+
+    if (
+        prefer_hole_feature
+        and shape_key == "circle"
+        and op_key == "cut"
+        and ext_key in {"through_all", "distance"}
+        and dir_key in {"positive", "negative"}
+        and abs(taper_val) <= 1e-9
+    ):
+        assert radius_mm is not None
+        r_val = _require_positive("radius_mm", radius_mm)
+        part_doc, comp_def = get_active_part_document(app, doc=doc)
+        hole_feats = getattr(getattr(comp_def, "Features", None), "HoleFeatures", None)
+        if hole_feats is not None and callable(getattr(hole_feats, "CreateSketchPlacementDefinition", None)):
+            try:
+                from inv_hole_features import create_drilled_hole
+            except ImportError:
+                from .inv_hole_features import create_drilled_hole  # type: ignore[no-redef]
+
+            is_through = ext_key == "through_all"
+            depth_val = None if is_through else _require_positive("distance_mm", distance_mm)
+            feature, result = create_drilled_hole(
+                app,
+                part_doc,
+                (_require_finite("center_x_mm", center_x_mm), _require_finite("center_y_mm", center_y_mm)),
+                2.0 * r_val,
+                through=is_through,
+                depth_mm=depth_val,
+                plane=plane,
+                face_spec=face_spec,
+                direction=dir_key,
+                flat_bottom=True,
+                feature_name=feature_name,
+                sketch_name=sketch_name,
+            )
+            ev = result.get("feature_evidence") or {}
+            result.update(
+                {
+                    "shape": shape_key,
+                    "operation": "cut",
+                    "extent_type": ext_key,
+                    "direction": ev.get("direction", dir_key),
+                    "distance_mm": depth_val,
+                    "diameter_mm": round(2.0 * r_val, 6),
+                    "plane": ev.get("plane", str(plane)),
+                    "sketch_name": ev.get("sketch_name", sketch_name or ""),
+                    "native_hole_feature": True,
+                }
+            )
+            return feature, result
 
     with sketch(
         app,
@@ -2351,6 +3195,7 @@ __all__ = [
     "add_shell",
     "add_sketch_dimension",
     "compute_straight_slot_geometry",
+    "constrain_hole_center_points",
     "create_angled_work_plane",
     "create_basic_part",
     "create_offset_work_plane",
