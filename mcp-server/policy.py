@@ -56,6 +56,8 @@ _READ: frozenset[str] = frozenset(
         "inv_list_parameters",
         "inv_list_configurations",
         "inv_get_appearance",
+        # Phase 2A read-only TCVN 2D drawing specification & First-Angle layout validator
+        "inv_validate_drawing_spec",
         # Planned read-only Phase 1B / Phase 2 / Phase 3 tools
         "inv_measure_geometry",
         "inv_inspect_sketches",
@@ -98,7 +100,17 @@ _WRITE: frozenset[str] = frozenset(
         # Phase 1.6 headless VBA ports (browser DisplayName sync & cross-section inertia)
         "inv_sync_browser_names",
         "inv_measure_section_properties",
-        # Planned Phase 2 / Phase 3 write tools
+        # Phase 2A automated TCVN 2D drawing core (TTCN-Arial - Inventor 2021.idw)
+        "inv_create_drawing",
+        "inv_add_drawing_view",
+        "inv_add_section_view",
+        "inv_add_detail_view",
+        "inv_add_drawing_annotations",
+        "inv_add_technical_requirements",
+        "inv_sync_sheet_names",
+        "inv_export_drawing_pdf",
+        "inv_generate_drawing_from_spec",
+        # Planned Phase 2B / Phase 3 write tools
         "inv_open_document",
         "inv_export_active",
         "inv_review_active",
@@ -179,6 +191,16 @@ _NOTES: dict[str, str] = {
     "inv_build_from_spec": "Builds an idempotent .ipt part from a design spec (read-only plan preview when dry_run=true; mutates Inventor and writes artifacts otherwise).",
     "inv_sync_browser_names": "Synchronizes browser DisplayName values from Part Number / Subject or Stock Number / Part Number iProperties with optional Rebuild.",
     "inv_measure_section_properties": "Measures planar cross-section Area and PrincipalMomentsOfInertia via a temporary sketch (cleaned up in finally) with optional custom iProperty write.",
+    "inv_validate_drawing_spec": "Read-only STV v1.1.0 validation and First-Angle TCVN layout planning for a DrawingSpec without touching Inventor COM.",
+    "inv_create_drawing": "Creates a new TCVN DrawingDocument from TTCN-Arial - Inventor 2021.idw, selects sheet preset, prunes unused sheets, and verifies FirstAngleProjection.",
+    "inv_add_drawing_view": "Adds a BaseView, ProjectedView, or First-Angle auto-layout standard view set to the active DrawingDocument.",
+    "inv_add_section_view": "Creates a section cutting-line sketch on a parent view and adds a SectionDrawingView to the active DrawingDocument.",
+    "inv_add_detail_view": "Creates a circular or rectangular DetailDrawingView magnified from a parent view on the active DrawingDocument.",
+    "inv_add_drawing_annotations": "Adds centermarks/bisector centerlines, retrieves/arranges model dimensions, and adds hole/thread notes on the active DrawingDocument.",
+    "inv_add_technical_requirements": "Adds a numbered TCVN Technical Requirements (YCKT) GeneralNote using TCVN 2.5 (YCKT) and ISO 2768-mK above the KTM title block.",
+    "inv_sync_sheet_names": "Renames drawing sheets to <Stock Number>-<Part Number> (or <Part Number> fallback) from the first view's referenced model iProperties.",
+    "inv_export_drawing_pdf": "Exports the active DrawingDocument to PDF inside CAD-Workspace\\Inventor via Inventor PDF Translator Add-in.",
+    "inv_generate_drawing_from_spec": "Generates an end-to-end TCVN 2D drawing (.idw + .pdf) from a DrawingSpec (read-only plan preview when dry_run=true).",
     "inv_read_artifact": "Read-only bounded SHA-256 verified reader for opaque artifact handles strictly inside CAD-Workspace\\Inventor.",
     "inv_close_documents": "May close open Inventor documents; unsaved changes can be lost.",
     "inv_pack_and_go": "Copies assembly and referenced files into a destination folder and may overwrite targets.",
@@ -223,6 +245,13 @@ _ACTIVE_DOCUMENT_WRITES: frozenset[str] = frozenset(
         "inv_capture_review_views",
         "inv_sync_browser_names",
         "inv_measure_section_properties",
+        "inv_add_drawing_view",
+        "inv_add_section_view",
+        "inv_add_detail_view",
+        "inv_add_drawing_annotations",
+        "inv_add_technical_requirements",
+        "inv_sync_sheet_names",
+        "inv_export_drawing_pdf",
         "inv_export_active",
         "inv_review_active",
         "inv_add_gdt_annotation",
@@ -281,9 +310,9 @@ def classify(tool_name: str, arguments: Any = None) -> tuple[Effect, str]:
             return Effect.WRITE, f"Writes structured report JSON to '{output_path.strip()}'."
         return Effect.READ, "In-memory engineering evaluation without writing files to disk."
 
-    if tool_name == "inv_build_from_spec":
+    if tool_name in {"inv_build_from_spec", "inv_generate_drawing_from_spec"}:
         if _extract_param(arguments, "dry_run") is True:
-            return Effect.READ, "Dry-run spec validation and build plan preview without touching Inventor COM or disk."
+            return Effect.READ, "Dry-run spec validation and plan preview without touching Inventor COM or disk."
         return Effect.WRITE, _NOTES[tool_name]
 
     effect = _EFFECTS.get(tool_name, Effect.UNKNOWN)

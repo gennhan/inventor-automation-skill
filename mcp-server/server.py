@@ -137,6 +137,27 @@ from inv_build_from_spec import (  # noqa: E402
     build_from_spec,
     plan_build_from_spec,
 )
+from inv_drawing_spec import (  # noqa: E402
+    DEFAULT_YCKT_HEADING,
+    DEFAULT_YCKT_TEXT_STYLE,
+    validate_drawing_spec,
+)
+from inv_drawing import (  # noqa: E402
+    add_base_view,
+    add_centermarks_and_centerlines,
+    add_detail_view,
+    add_hole_and_thread_notes,
+    add_projected_view,
+    add_section_view,
+    add_technical_requirements_note,
+    auto_layout_standard_views,
+    create_drawing_from_template,
+    export_drawing_pdf,
+    generate_drawing_from_spec,
+    retrieve_model_dimensions,
+    save_drawing,
+    sync_sheet_names,
+)
 
 
 def _resolve_workspace_output(candidate: str | Path) -> Path:
@@ -2105,6 +2126,447 @@ def inv_read_artifact(
         }
     except Exception as exc:
         return {"ok": False, "artifact_id": artifact_id, "error": str(exc)}
+
+
+# ---------------------------------------------------------------------------
+# Phase 2A Automated TCVN 2D Drawing Tools (TTCN-Arial - Inventor 2021.idw)
+# ---------------------------------------------------------------------------
+
+
+def inv_validate_drawing_spec(
+    spec: str | dict[str, Any],
+) -> dict[str, Any]:
+    """Validate a TCVN/ISO 2D DrawingSpec against STV v1.1.0 and compute First-Angle layout preview."""
+    try:
+        return validate_drawing_spec(spec)
+    except Exception as exc:
+        return {"ok": False, "status": "blocked", "error": str(exc)}
+
+
+def inv_create_drawing(
+    model_path: str | None = None,
+    template_path: str | None = None,
+    sheet_preset: str = "BVCT",
+    sheet_size: str | None = None,
+    orientation: str | None = None,
+    prune_unused_sheets: bool = True,
+    auto_name_sheet: bool = True,
+    create_visible: bool = True,
+    auto_layout_views: bool = False,
+    model_size_mm: list[float] | None = None,
+    model_up_axis: str = "Y",
+    base_view_orientation: str = "front",
+    side_view: str = "left",
+    include_top: bool = True,
+    include_side: bool = True,
+    include_isometric: bool = False,
+    scale: float | str | None = None,
+    view_style: str = "hidden_line_removed",
+) -> dict[str, Any]:
+    """Create a new TCVN 2D drawing from TTCN-Arial - Inventor 2021.idw with optional First-Angle views."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        model_ref: Any = model_path if (model_path and str(model_path).strip()) else getattr(app, "ActiveDocument", None)
+        drawing_doc, result = create_drawing_from_template(
+            app,
+            model_ref,
+            template_path=template_path,
+            sheet_preset=sheet_preset,
+            sheet_size=sheet_size,
+            orientation=orientation,
+            prune_unused_sheets=prune_unused_sheets,
+            auto_name_sheet=auto_name_sheet and not auto_layout_views,
+            create_visible=create_visible,
+        )
+        if auto_layout_views and model_ref is not None:
+            sheet = getattr(drawing_doc, "ActiveSheet", None)
+            from inv_drawing import _resolve_model_document
+
+            resolved_model, _opened = _resolve_model_document(app, model_ref)
+            layout_res = auto_layout_standard_views(
+                app,
+                sheet,
+                resolved_model,
+                model_size_mm=model_size_mm,
+                paper_size=sheet_size,
+                orientation=orientation,
+                sheet_preset=result["sheet_preset"],
+                model_up_axis=model_up_axis,
+                base_view_orientation=base_view_orientation,
+                side_view=side_view,
+                include_top=include_top,
+                include_side=include_side,
+                include_isometric=include_isometric,
+                requested_scale=scale,
+                view_style=view_style,
+                auto_name_sheet=auto_name_sheet,
+                drawing_doc=drawing_doc,
+            )
+            result["views_layout"] = layout_res
+            if layout_res.get("sheet_naming"):
+                result["sheet_naming"] = layout_res["sheet_naming"]
+                result["auto_name_pending"] = False
+        return result
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_add_drawing_view(
+    view_kind: str = "auto_standard",
+    model_path: str | None = None,
+    parent_view_name: str | None = None,
+    position_mm: list[float] | None = None,
+    scale: float | str | None = None,
+    orientation: str = "front",
+    model_up_axis: str = "Y",
+    view_style: str = "hidden_line_removed",
+    show_label: bool = False,
+    label: str | None = None,
+    model_size_mm: list[float] | None = None,
+    sheet_preset: str = "BVCT",
+    side_view: str = "left",
+    include_top: bool = True,
+    include_side: bool = True,
+    include_isometric: bool = False,
+    allow_extended_scales: bool = False,
+    gap_mm: float = 20.0,
+    dimension_margin_mm: float = 15.0,
+    auto_name_sheet: bool = True,
+    sheet_name: str | None = None,
+) -> dict[str, Any]:
+    """Add a BaseView, ProjectedView, or First-Angle auto-layout standard views to the active drawing."""
+    try:
+        from inv_drawing import _find_view_by_name, _require_drawing_document, _resolve_model_document, _resolve_target_sheet
+
+        app = connect_inventor(allow_launch=False)
+        drawing_doc = _require_drawing_document(app)
+        sheet = _resolve_target_sheet(drawing_doc, sheet_name=sheet_name)
+        kind = str(view_kind or "auto_standard").strip().lower()
+
+        if kind == "projected":
+            if position_mm is None or len(position_mm) < 2:
+                raise ValueError("ProjectedView requires position_mm [x_mm, y_mm].")
+            parent = _find_view_by_name(sheet, parent_view_name)
+            _v, meta = add_projected_view(
+                app,
+                sheet,
+                parent,
+                position_mm,
+                view_style=view_style if view_style != "hidden_line_removed" else "from_base",
+                scale=scale,
+                show_label=show_label,
+                label=label,
+                drawing_doc=drawing_doc,
+            )
+            return meta
+
+        if not model_path:
+            raise ValueError(f"view_kind='{kind}' requires model_path to the 3D .ipt/.iam document.")
+        model_doc, _opened = _resolve_model_document(app, model_path)
+
+        if kind == "base":
+            if position_mm is None or len(position_mm) < 2:
+                raise ValueError("BaseView requires position_mm [x_mm, y_mm].")
+            _v, meta = add_base_view(
+                app,
+                sheet,
+                model_doc,
+                position_mm,
+                scale=scale if scale is not None else 1.0,
+                orientation=orientation,
+                model_up_axis=model_up_axis,
+                view_style=view_style,
+                show_label=show_label,
+                label=label,
+                drawing_doc=drawing_doc,
+            )
+            return meta
+
+        if kind in {"auto_standard", "standard", "auto"}:
+            return auto_layout_standard_views(
+                app,
+                sheet,
+                model_doc,
+                model_size_mm=model_size_mm,
+                sheet_preset=sheet_preset,
+                model_up_axis=model_up_axis,
+                base_view_orientation=orientation,
+                side_view=side_view,
+                include_top=include_top,
+                include_side=include_side,
+                include_isometric=include_isometric,
+                requested_scale=scale,
+                allow_extended_scales=allow_extended_scales,
+                view_style=view_style,
+                gap_mm=gap_mm,
+                dimension_margin_mm=dimension_margin_mm,
+                auto_name_sheet=auto_name_sheet,
+                drawing_doc=drawing_doc,
+            )
+
+        return {
+            "ok": False,
+            "status": "fail",
+            "error": f"Unsupported view_kind '{view_kind}'. Expected 'base', 'projected', or 'auto_standard'.",
+        }
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_add_section_view(
+    cut_start_mm: list[float],
+    cut_end_mm: list[float],
+    position_mm: list[float],
+    parent_view_name: str | None = None,
+    label: str = "A",
+    scale: float | str | None = None,
+    view_style: str = "from_base",
+    show_label: bool = True,
+    full_depth: bool = True,
+    section_depth_mm: float | None = None,
+    reverse_direction: bool = False,
+    aligned: bool = True,
+    sheet_name: str | None = None,
+) -> dict[str, Any]:
+    """Add a SectionDrawingView to the active DrawingDocument from a cutting line in mm."""
+    try:
+        from inv_drawing import _find_view_by_name, _require_drawing_document, _resolve_target_sheet
+
+        app = connect_inventor(allow_launch=False)
+        drawing_doc = _require_drawing_document(app)
+        sheet = _resolve_target_sheet(drawing_doc, sheet_name=sheet_name)
+        parent = _find_view_by_name(sheet, parent_view_name)
+        _view, meta = add_section_view(
+            app,
+            sheet,
+            parent,
+            cut_start_mm,
+            cut_end_mm,
+            position_mm,
+            label=label,
+            scale=scale,
+            view_style=view_style,
+            show_label=show_label,
+            full_depth=full_depth,
+            section_depth_mm=section_depth_mm,
+            reverse_direction=reverse_direction,
+            aligned=aligned,
+            drawing_doc=drawing_doc,
+        )
+        return meta
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_add_detail_view(
+    fence_center_mm: list[float],
+    position_mm: list[float],
+    fence_radius_mm: float | None = None,
+    parent_view_name: str | None = None,
+    label: str = "B",
+    scale: float | str = 2.0,
+    view_style: str = "from_base",
+    circular_fence: bool = True,
+    fence_corner_two_mm: list[float] | None = None,
+    show_label: bool = True,
+    display_full_boundary: bool = True,
+    display_connection_line: bool = True,
+    sheet_name: str | None = None,
+) -> dict[str, Any]:
+    """Add a circular or rectangular DetailDrawingView to the active DrawingDocument in mm."""
+    try:
+        from inv_drawing import _find_view_by_name, _require_drawing_document, _resolve_target_sheet
+
+        app = connect_inventor(allow_launch=False)
+        drawing_doc = _require_drawing_document(app)
+        sheet = _resolve_target_sheet(drawing_doc, sheet_name=sheet_name)
+        parent = _find_view_by_name(sheet, parent_view_name)
+        _view, meta = add_detail_view(
+            app,
+            sheet,
+            parent,
+            fence_center_mm,
+            fence_radius_mm,
+            position_mm,
+            label=label,
+            scale=scale,
+            view_style=view_style,
+            circular_fence=circular_fence,
+            fence_corner_two_mm=fence_corner_two_mm,
+            show_label=show_label,
+            display_full_boundary=display_full_boundary,
+            display_connection_line=display_connection_line,
+            drawing_doc=drawing_doc,
+        )
+        return meta
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_add_drawing_annotations(
+    add_centermarks: bool = True,
+    add_centerlines: bool = True,
+    retrieve_dimensions: bool = True,
+    arrange_dimensions: bool = True,
+    add_hole_notes: bool = True,
+    hole_note_offset_mm: list[float] | None = None,
+    view_names: list[str] | None = None,
+    sheet_name: str | None = None,
+) -> dict[str, Any]:
+    """Add centermarks/centerlines, retrieve & arrange model dimensions, and add hole/thread notes."""
+    try:
+        from inv_drawing import _find_view_by_name, _require_drawing_document, _resolve_target_sheet
+
+        app = connect_inventor(allow_launch=False)
+        drawing_doc = _require_drawing_document(app)
+        sheet = _resolve_target_sheet(drawing_doc, sheet_name=sheet_name)
+        views = [_find_view_by_name(sheet, vn) for vn in view_names] if view_names else None
+
+        report: dict[str, Any] = {"ok": True, "sheet": str(getattr(sheet, "Name", "") or "")}
+        if add_centermarks or add_centerlines:
+            cm_res = add_centermarks_and_centerlines(
+                app,
+                sheet,
+                views=views,
+                add_centermarks=add_centermarks,
+                add_centerlines=add_centerlines,
+                drawing_doc=drawing_doc,
+            )
+            report["centermarks_centerlines"] = cm_res
+            if not cm_res.get("ok"):
+                report["ok"] = False
+        if retrieve_dimensions:
+            dim_res = retrieve_model_dimensions(
+                app,
+                sheet,
+                views=views,
+                arrange=arrange_dimensions,
+                drawing_doc=drawing_doc,
+            )
+            report["dimensions"] = dim_res
+            if not dim_res.get("ok"):
+                report["ok"] = False
+        if add_hole_notes:
+            offset = tuple(hole_note_offset_mm[:2]) if hole_note_offset_mm and len(hole_note_offset_mm) >= 2 else (12.0, 12.0)
+            hole_res = add_hole_and_thread_notes(
+                app,
+                sheet,
+                views=views,
+                offset_mm=offset,
+                drawing_doc=drawing_doc,
+            )
+            report["hole_thread_notes"] = hole_res
+        return report
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_add_technical_requirements(
+    lines: list[str] | None = None,
+    heading: str = DEFAULT_YCKT_HEADING,
+    general_tolerance: str = "ISO 2768-mK",
+    text_style_name: str = DEFAULT_YCKT_TEXT_STYLE,
+    position_mm: list[float] | None = None,
+    box_width_mm: float | None = None,
+    sheet_name: str | None = None,
+) -> dict[str, Any]:
+    """Add Technical Requirements (YCKT) GeneralNote above the KTM title block using TCVN 2.5 (YCKT)."""
+    try:
+        from inv_drawing import _require_drawing_document, _resolve_target_sheet
+
+        app = connect_inventor(allow_launch=False)
+        drawing_doc = _require_drawing_document(app)
+        sheet = _resolve_target_sheet(drawing_doc, sheet_name=sheet_name)
+        return add_technical_requirements_note(
+            app,
+            sheet,
+            lines=lines,
+            heading=heading,
+            general_tolerance=general_tolerance,
+            text_style_name=text_style_name,
+            position_mm=position_mm,
+            box_width_mm=box_width_mm,
+            drawing_doc=drawing_doc,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_sync_sheet_names(
+    sheet_name: str | None = None,
+) -> dict[str, Any]:
+    """Auto-name drawing sheets to <Stock Number>-<Part Number> from Design Tracking Properties."""
+    try:
+        from inv_drawing import _require_drawing_document, _resolve_target_sheet
+
+        app = connect_inventor(allow_launch=False)
+        drawing_doc = _require_drawing_document(app)
+        target_sheet = _resolve_target_sheet(drawing_doc, sheet_name=sheet_name) if sheet_name else None
+        return sync_sheet_names(app, drawing_doc, sheet=target_sheet)
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_export_drawing_pdf(
+    output_path: str,
+    save_idw_path: str | None = None,
+    all_color_as_black: bool = False,
+    remove_line_weights: bool = False,
+    vector_resolution: int = 400,
+    sheet_range: str = "all",
+    from_sheet: int = 1,
+    to_sheet: int = 1,
+    overwrite: bool = True,
+) -> dict[str, Any]:
+    """Export the active DrawingDocument to PDF (and optionally save .idw) inside CAD-Workspace\\Inventor."""
+    ws_root = default_workspace_root()
+    try:
+        from inv_drawing import _require_drawing_document
+
+        app = connect_inventor(allow_launch=False)
+        drawing_doc = _require_drawing_document(app)
+        saved_idw = None
+        if save_idw_path and str(save_idw_path).strip():
+            saved_idw = save_drawing(
+                app,
+                drawing_doc,
+                save_idw_path.strip(),
+                overwrite=overwrite,
+                workspace_root=ws_root,
+            )
+        pdf_res = export_drawing_pdf(
+            app,
+            drawing_doc,
+            output_path,
+            all_color_as_black=all_color_as_black,
+            remove_line_weights=remove_line_weights,
+            vector_resolution=vector_resolution,
+            sheet_range=sheet_range,
+            from_sheet=from_sheet,
+            to_sheet=to_sheet,
+            overwrite=overwrite,
+            workspace_root=ws_root,
+        )
+        if saved_idw is not None:
+            pdf_res["saved_idw"] = saved_idw
+        return pdf_res
+    except Exception as exc:
+        return {"ok": False, "success": False, **classify_session_error(exc)}
+
+
+def inv_generate_drawing_from_spec(
+    spec: str | dict[str, Any],
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Generate a full TCVN 2D drawing (.idw + .pdf) from a DrawingSpec dict or JSON file."""
+    ws_root = default_workspace_root()
+    try:
+        if dry_run:
+            return generate_drawing_from_spec(None, spec, dry_run=True, workspace_root=ws_root)
+        app = connect_inventor(allow_launch=False)
+        return generate_drawing_from_spec(app, spec, dry_run=False, workspace_root=ws_root)
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
 
 
 # ---------------------------------------------------------------------------
@@ -4124,6 +4586,344 @@ def build_registry() -> ToolRegistry:
             min_major=25,
             effect="read",
             handler=inv_read_artifact,
+        )
+    )
+
+    # Phase 2A Automated TCVN 2D Drawing Tools
+    reg.register(
+        ToolEntry(
+            name="inv_validate_drawing_spec",
+            category="drawing",
+            summary="Validate a TCVN/ISO DrawingSpec against STV v1.1.0 and preview First-Angle layout.",
+            description=(
+                "Validates a 2D DrawingSpec dict or JSON file against STV Mechanical Standard v1.1.0 "
+                "(C01 paper sizes/margins/KTM title block, C02 scale series, A05 ISO 2768-mK general "
+                "tolerance, First-Angle projection) and computes non-overlapping view coordinates in mm "
+                "without touching Inventor COM."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["spec"],
+                "properties": {
+                    "spec": {"description": "Inline DrawingSpec JSON object or path to a spec JSON file."},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("drawing", "spec", "validate", "tcvn", "stv", "first_angle", "layout", "scale"),
+            min_major=25,
+            effect="read",
+            handler=inv_validate_drawing_spec,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_create_drawing",
+            category="drawing",
+            summary="Create a TCVN 2D drawing from TTCN-Arial - Inventor 2021.idw with sheet preset and pruning.",
+            description=(
+                "Creates a new Inventor DrawingDocument using TTCN-Arial - Inventor 2021.idw (ISO.idw fallback "
+                "with warning), activates the target preset sheet (BVCT, Ban ve lap, Bang ke, Danh ke, "
+                "Ban ve so do nguyen ly), optionally prunes unused template sheets, resizes paper/orientation "
+                "preserving KV border and KTM title block, verifies ActiveStandardStyle=='TCVN' and "
+                "FirstAngleProjection==True, and optionally lays out standard First-Angle views."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "model_path": {"type": ["string", "null"], "description": "Optional path to source .ipt/.iam (defaults to ActiveDocument)."},
+                    "template_path": {"type": ["string", "null"], "description": "Optional explicit .idw template path override."},
+                    "sheet_preset": {
+                        "type": "string",
+                        "default": "BVCT",
+                        "description": "Company template sheet preset: BVCT, Ban ve lap, Bang ke, Danh ke, Ban ve so do nguyen ly, or auto.",
+                    },
+                    "sheet_size": {"type": ["string", "null"], "enum": ["A4", "A3", "A2", "A1", "A0", None]},
+                    "orientation": {"type": ["string", "null"], "enum": ["portrait", "landscape", None]},
+                    "prune_unused_sheets": {"type": "boolean", "default": True},
+                    "auto_name_sheet": {"type": "boolean", "default": True},
+                    "create_visible": {"type": "boolean", "default": True},
+                    "auto_layout_views": {"type": "boolean", "default": False},
+                    "model_size_mm": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+                    "model_up_axis": {"type": "string", "enum": ["Y", "Z"], "default": "Y"},
+                    "base_view_orientation": {"type": "string", "default": "front"},
+                    "side_view": {"type": "string", "enum": ["left", "right"], "default": "left"},
+                    "include_top": {"type": "boolean", "default": True},
+                    "include_side": {"type": "boolean", "default": True},
+                    "include_isometric": {"type": "boolean", "default": False},
+                    "scale": {"description": "Optional scale float or ratio string (e.g. '1:2')."},
+                    "view_style": {"type": "string", "default": "hidden_line_removed"},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("drawing", "create", "idw", "template", "ttcn", "bvct", "ktm", "tcvn", "first_angle"),
+            min_major=25,
+            effect="write",
+            handler=inv_create_drawing,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_add_drawing_view",
+            category="drawing",
+            summary="Add a BaseView, ProjectedView, or First-Angle auto-layout standard views to the active drawing.",
+            description=(
+                "Adds orthographic or isometric views onto the active DrawingDocument converting external mm "
+                "coordinates to Inventor internal cm (mm / 10.0) and honoring Inventor Y-up coordinates and "
+                "TCVN First-Angle layout with STV C02 standard scale fitting."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "view_kind": {"type": "string", "enum": ["auto_standard", "base", "projected"], "default": "auto_standard"},
+                    "model_path": {"type": ["string", "null"]},
+                    "parent_view_name": {"type": ["string", "null"]},
+                    "position_mm": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                    "scale": {"description": "Optional scale float or ratio string (e.g. '1:2', '2:1')."},
+                    "orientation": {"type": "string", "default": "front"},
+                    "model_up_axis": {"type": "string", "enum": ["Y", "Z"], "default": "Y"},
+                    "view_style": {"type": "string", "default": "hidden_line_removed"},
+                    "show_label": {"type": "boolean", "default": False},
+                    "label": {"type": ["string", "null"]},
+                    "model_size_mm": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+                    "sheet_preset": {"type": "string", "default": "BVCT"},
+                    "side_view": {"type": "string", "enum": ["left", "right"], "default": "left"},
+                    "include_top": {"type": "boolean", "default": True},
+                    "include_side": {"type": "boolean", "default": True},
+                    "include_isometric": {"type": "boolean", "default": False},
+                    "allow_extended_scales": {"type": "boolean", "default": False},
+                    "gap_mm": {"type": "number", "default": 20.0},
+                    "dimension_margin_mm": {"type": "number", "default": 15.0},
+                    "auto_name_sheet": {"type": "boolean", "default": True},
+                    "sheet_name": {"type": ["string", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("drawing", "view", "base", "projected", "isometric", "first_angle", "layout", "scale"),
+            min_major=25,
+            effect="write",
+            handler=inv_add_drawing_view,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_add_section_view",
+            category="drawing",
+            summary="Add a SectionDrawingView on the active drawing sheet from a 2-point cutting line in mm.",
+            description=(
+                "Creates a section cutting-line DrawingSketch on the parent view converting mm coordinates to "
+                "Inventor internal cm, calls DrawingViews.AddSectionView, and supports full/partial depth, "
+                "direction reversal, and alignment control."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["cut_start_mm", "cut_end_mm", "position_mm"],
+                "properties": {
+                    "cut_start_mm": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                    "cut_end_mm": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                    "position_mm": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                    "parent_view_name": {"type": ["string", "null"]},
+                    "label": {"type": "string", "default": "A"},
+                    "scale": {"description": "Optional section scale float or ratio string."},
+                    "view_style": {"type": "string", "default": "from_base"},
+                    "show_label": {"type": "boolean", "default": True},
+                    "full_depth": {"type": "boolean", "default": True},
+                    "section_depth_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "reverse_direction": {"type": "boolean", "default": False},
+                    "aligned": {"type": "boolean", "default": True},
+                    "sheet_name": {"type": ["string", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("drawing", "section", "cut", "view", "hatch", "tcvn"),
+            min_major=25,
+            effect="write",
+            handler=inv_add_section_view,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_add_detail_view",
+            category="drawing",
+            summary="Add a circular or rectangular DetailDrawingView magnified from a parent view (mm -> cm).",
+            description=(
+                "Calls DrawingViews.AddDetailView with circular or rectangular fence geometry converted from "
+                "mm to Inventor internal cm (mm / 10.0), scale magnification, and view label."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["fence_center_mm", "position_mm"],
+                "properties": {
+                    "fence_center_mm": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                    "position_mm": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                    "fence_radius_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "parent_view_name": {"type": ["string", "null"]},
+                    "label": {"type": "string", "default": "B"},
+                    "scale": {"default": 2.0, "description": "Magnification scale float or ratio string (e.g. '2:1', '5:1')."},
+                    "view_style": {"type": "string", "default": "from_base"},
+                    "circular_fence": {"type": "boolean", "default": True},
+                    "fence_corner_two_mm": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                    "show_label": {"type": "boolean", "default": True},
+                    "display_full_boundary": {"type": "boolean", "default": True},
+                    "display_connection_line": {"type": "boolean", "default": True},
+                    "sheet_name": {"type": ["string", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("drawing", "detail", "magnify", "enlarged", "fence", "view"),
+            min_major=25,
+            effect="write",
+            handler=inv_add_detail_view,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_add_drawing_annotations",
+            category="drawing",
+            summary="Add centermarks, bisector centerlines, retrieved/arranged dimensions, and hole/thread notes.",
+            description=(
+                "Annotates orthographic views on the active DrawingDocument using Centermarks.Add, "
+                "Centerlines.AddBisector (avoiding sheet-point E_FAIL), GeneralDimensions.Retrieve + Arrange, "
+                "and HoleThreadNotes.Add with mm -> cm placement."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "add_centermarks": {"type": "boolean", "default": True},
+                    "add_centerlines": {"type": "boolean", "default": True},
+                    "retrieve_dimensions": {"type": "boolean", "default": True},
+                    "arrange_dimensions": {"type": "boolean", "default": True},
+                    "add_hole_notes": {"type": "boolean", "default": True},
+                    "hole_note_offset_mm": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                    "view_names": {"type": ["array", "null"], "items": {"type": "string"}},
+                    "sheet_name": {"type": ["string", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("drawing", "annotations", "centermark", "centerline", "dimensions", "retrieve", "hole", "thread"),
+            min_major=25,
+            effect="write",
+            handler=inv_add_drawing_annotations,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_add_technical_requirements",
+            category="drawing",
+            summary="Add Technical Requirements (YCKT) note above the KTM title block using TCVN 2.5 (YCKT).",
+            description=(
+                "Creates a GeneralNote formatted per STV C08 §4 and A05 ('Dung sai chung theo ISO 2768-mK.') "
+                "using Arial TextStyle 'TCVN 2.5 (YCKT)' placed cleanly above the title block (mm -> cm). "
+                "Rejects unsupported codes such as TCVN 2263-1."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "lines": {"type": ["array", "null"], "items": {"type": "string"}},
+                    "heading": {"type": "string", "default": DEFAULT_YCKT_HEADING},
+                    "general_tolerance": {"type": "string", "default": "ISO 2768-mK"},
+                    "text_style_name": {"type": "string", "default": DEFAULT_YCKT_TEXT_STYLE},
+                    "position_mm": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                    "box_width_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "sheet_name": {"type": ["string", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("drawing", "yckt", "technical_requirements", "note", "iso_2768", "tcvn", "general_notes"),
+            min_major=25,
+            effect="write",
+            handler=inv_add_technical_requirements,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_sync_sheet_names",
+            category="drawing",
+            summary="Auto-name drawing sheets to <Stock Number>-<Part Number> from Design Tracking Properties.",
+            description=(
+                "Headless port of RULE INVENTOR TEN SHEET va MA BAN VE.txt: reads Stock Number (PropId 55) "
+                "and Part Number (PropId 5) from each sheet's first view model and assigns '<Stock Number>-<Part Number>' "
+                "(falling back to '<Part Number>' when Stock Number is empty)."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "sheet_name": {"type": ["string", "null"], "description": "Optional single sheet name to sync (defaults to all sheets)."},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("drawing", "sheet", "name", "rename", "stock_number", "part_number", "vba", "tcvn"),
+            min_major=25,
+            effect="write",
+            handler=inv_sync_sheet_names,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_export_drawing_pdf",
+            category="drawing",
+            summary="Export the active DrawingDocument to PDF (and optionally save .idw) inside CAD-Workspace\\Inventor.",
+            description=(
+                "Exports the active .idw DrawingDocument via Inventor PDF Translator Add-in "
+                "({0AC6FD96-2F4D-42CE-8BE0-8AEA580399E4}) reusing inv_export.export_via_translator and the "
+                "verified _set_nvm_option DISPATCH_PROPERTYPUT overwrite fix for All_Color_AS_Black, "
+                "Remove_Line_Weights, Vector_Resolution, and Sheet_Range."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["output_path"],
+                "properties": {
+                    "output_path": {"type": "string", "minLength": 1},
+                    "save_idw_path": {"type": ["string", "null"], "description": "Optional .idw save path before PDF export."},
+                    "all_color_as_black": {"type": "boolean", "default": False},
+                    "remove_line_weights": {"type": "boolean", "default": False},
+                    "vector_resolution": {"type": "integer", "minimum": 72, "default": 400},
+                    "sheet_range": {"type": "string", "enum": ["all", "current", "range"], "default": "all"},
+                    "from_sheet": {"type": "integer", "minimum": 1, "default": 1},
+                    "to_sheet": {"type": "integer", "minimum": 1, "default": 1},
+                    "overwrite": {"type": "boolean", "default": True},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("drawing", "pdf", "export", "idw", "translator", "line_weights", "tcvn"),
+            min_major=25,
+            effect="write",
+            handler=inv_export_drawing_pdf,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_generate_drawing_from_spec",
+            category="drawing",
+            summary="End-to-end automated TCVN 2D drawing generator (.idw + .pdf) from a declarative DrawingSpec.",
+            description=(
+                "Validates DrawingSpec against STV v1.1.0, pre-checks model <SUBJECT>/<PART NUMBER>/<MATERIAL>, "
+                "creates drawing from TTCN-Arial - Inventor 2021.idw, prunes unused sheets, lays out First-Angle "
+                "views + sections + details, adds centermarks/centerlines/dimensions/hole notes/YCKT note, "
+                "syncs sheet names, saves .idw, and exports .pdf inside CAD-Workspace\\Inventor. "
+                "Set dry_run=true for COM-free plan preview."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["spec"],
+                "properties": {
+                    "spec": {"description": "Inline DrawingSpec JSON object or path to a spec JSON file."},
+                    "dry_run": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("drawing", "generate", "spec", "tcvn", "stv", "ttcn", "idw", "pdf", "end_to_end", "dry_run"),
+            min_major=25,
+            effect="write",
+            handler=inv_generate_drawing_from_spec,
         )
     )
 

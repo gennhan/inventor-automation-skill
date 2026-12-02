@@ -138,13 +138,197 @@ class STLOutputFileTypeEnum(IntEnum):
 
 
 class DrawingViewStyleEnum(IntEnum):
-    """Autodesk Inventor DrawingViewStyleEnum values."""
+    """Autodesk Inventor DrawingViewStyleEnum values (TypeLib verified)."""
 
     kHiddenLineDrawingViewStyle = 32257
     kHiddenLineRemovedDrawingViewStyle = 32258
     kShadedDrawingViewStyle = 32259
     kFromBaseDrawingViewStyle = 32260
     kShadedHiddenLineDrawingViewStyle = 32261
+
+
+class DrawingViewTypeEnum(IntEnum):
+    """Autodesk Inventor DrawingViewTypeEnum values (TypeLib verified)."""
+
+    kDefaultDrawingViewType = 10497
+    kCustomDrawingViewType = 10498
+    kAuxiliaryDrawingViewType = 10499
+    kOLEAttachmentDrawingViewType = 10500
+    kStandardDrawingViewType = 10501
+    kDetailDrawingViewType = 10502
+    kSectionDrawingViewType = 10503
+    kProjectedDrawingViewType = 10504
+    kDraftDrawingViewType = 10505
+    kAssociativeDraftDrawingViewType = 10506
+    kOverlayDrawingViewType = 10507
+
+
+class DrawingViewAlignmentEnum(IntEnum):
+    """Autodesk Inventor DrawingViewAlignmentEnum values (TypeLib verified)."""
+
+    kHorizontalViewAlignment = 80641
+    kVerticalViewAlignment = 80642
+    kInPositionViewAlignment = 80643
+
+
+class DrawingSheetSizeEnum(IntEnum):
+    """Autodesk Inventor DrawingSheetSizeEnum values (TypeLib verified)."""
+
+    kDefaultDrawingSheetSize = 9985
+    kCustomDrawingSheetSize = 9986
+    kADrawingSheetSize = 9987
+    kBDrawingSheetSize = 9988
+    kCDrawingSheetSize = 9989
+    kDDrawingSheetSize = 9990
+    kEDrawingSheetSize = 9991
+    kFDrawingSheetSize = 9992
+    kA0DrawingSheetSize = 9993
+    kA1DrawingSheetSize = 9994
+    kA2DrawingSheetSize = 9995
+    kA3DrawingSheetSize = 9996
+    kA4DrawingSheetSize = 9997
+
+
+class PageOrientationTypeEnum(IntEnum):
+    """Autodesk Inventor PageOrientationTypeEnum values (TypeLib verified)."""
+
+    kDefaultPageOrientation = 10241
+    kLandscapePageOrientation = 10242
+    kPortraitPageOrientation = 10243
+
+
+class TitleBlockLocationEnum(IntEnum):
+    """Autodesk Inventor TitleBlockLocationEnum values (TypeLib verified)."""
+
+    kTopLeftPosition = 29441
+    kTopRightPosition = 29442
+    kBottomLeftPosition = 29443
+    kBottomRightPosition = 29444
+
+
+class DecimalMarkerTypeEnum(IntEnum):
+    """Autodesk Inventor DecimalMarkerTypeEnum values (TypeLib verified)."""
+
+    kPeriodDecimalMarker = 41473
+    kCommaDecimalMarker = 41474
+
+
+class HorizontalTextAlignmentEnum(IntEnum):
+    """Autodesk Inventor HorizontalTextAlignmentEnum values (TypeLib verified)."""
+
+    kAlignTextCenter = 19969
+    kAlignTextLeft = 19970
+    kAlignTextRight = 19971
+
+
+class VerticalTextAlignmentEnum(IntEnum):
+    """Autodesk Inventor VerticalTextAlignmentEnum values (TypeLib verified)."""
+
+    kAlignTextMiddle = 25601
+    kAlignTextUpper = 25602
+    kAlignTextLower = 25603
+    kAlignTextBaseline = 25604
+
+
+class DimensionTypeEnum(IntEnum):
+    """Autodesk Inventor DimensionTypeEnum values for Drawing GeneralDimensions (TypeLib verified)."""
+
+    kAlignedDimensionType = 60161
+    kHorizontalDimensionType = 60162
+    kVerticalDimensionType = 60163
+    kArcLengthDimensionType = 60164
+    kSymmetricDimensionType = 60165
+    kDiametricDimensionType = 60166
+    kLinearForeshortenedDimensionType = 60167
+    kArcLengthForeshortenedDimensionType = 60168
+    kAngularDimensionType = 60169
+    kAngularForeshortenedDimensionType = 60170
+    kParallelDiametricDimensionType = 60171
+    kAlignedToCurveDimensionType = 60172
+    kNormalToCurveDimensionType = 60173
+
+
+class PointIntentEnum(IntEnum):
+    """Autodesk Inventor PointIntentEnum values for Sheet.CreateGeometryIntent (TypeLib verified)."""
+
+    kStartPointIntent = 57857
+    kEndPointIntent = 57858
+    kMidPointIntent = 57859
+    kCenterPointIntent = 57860
+    kCircularLeftPointIntent = 57861
+    kCircularRightPointIntent = 57862
+    kCircularTopPointIntent = 57863
+    kCircularBottomPointIntent = 57864
+    kAxisStartPointIntent = 57865
+    kAxisMidPointIntent = 57866
+    kAxisEndPointIntent = 57867
+    kPlanarFaceCenterPointIntent = 57868
+    kTopLeftPointIntent = 57869
+    kTopMiddlePointIntent = 57870
+    kTopRightPointIntent = 57871
+    kBottomLeftPointIntent = 57872
+    kBottomMiddlePointIntent = 57873
+    kBottomRightPointIntent = 57874
+    kLeftMiddlePointIntent = 57875
+    kRightMiddlePointIntent = 57876
+
+
+class IntentTypeEnum(IntEnum):
+    """Autodesk Inventor IntentTypeEnum values (TypeLib verified)."""
+
+    kPointEnumIntent = 58113
+    kPoint2dIntent = 58114
+    kParameterIntent = 58115
+    kGeometryIntent = 58116
+    kNoPointIntent = 58117
+    kPointIntent = 58118
+
+
+class Curve2dTypeEnum(IntEnum):
+    """Autodesk Inventor Curve2dTypeEnum values for 2D DrawingCurve geometry (TypeLib verified)."""
+
+    kUnknownCurve2d = 5249
+    kLineCurve2d = 5250
+    kLineSegmentCurve2d = 5251
+    kCircleCurve2d = 5252
+    kCircularArcCurve2d = 5253
+    kEllipseFullCurve2d = 5254
+    kEllipticalArcCurve2d = 5255
+    kBSplineCurve2d = 5256
+    kPolylineCurve2d = 5257
+
+
+class DrawingEdgeTypeEnum(IntEnum):
+    """Autodesk Inventor DrawingEdgeTypeEnum values for DrawingCurve.EdgeType (TypeLib verified)."""
+
+    kThreadEdge = 82689
+    kBendUpEdge = 82690
+    kBendDownEdge = 82691
+    kBendExtentEdge = 82692
+    kPunchDownEdge = 82693
+    kTangentEdge = 82694
+    kUnknownEdge = 82695
+    kPunchUpEdge = 82696
+    kContourRollEdge = 82697
+
+
+class CentermarkTypeEnum(IntEnum):
+    """Autodesk Inventor CentermarkTypeEnum values (TypeLib verified)."""
+
+    kRegularCentermarkType = 63233
+    kWorkFeatureCentermarkType = 63234
+    kCenterOfGravityCentermarkType = 63237
+    kPunchFeatureCentermarkType = 63238
+    kRecoveredPunchFeatureCentermarkType = 63239
+
+
+class CenterlineTypeEnum(IntEnum):
+    """Autodesk Inventor CenterlineTypeEnum values (TypeLib verified)."""
+
+    kRegularCenterlineType = 62977
+    kBisectorCenterlineType = 62978
+    kWorkFeatureCenterlineType = 62979
+    kCenteredPatternCenterlineType = 62980
 
 
 class ProjectionTypeEnum(IntEnum):
@@ -1115,3 +1299,62 @@ def appearance_source_name(source_type: int) -> str:
 def view_orientation_name(orientation: int) -> str:
     """Return a normalized lowercase label for a ViewOrientationTypeEnum integer."""
     return VIEW_ORIENTATION_NAMES.get(int(orientation), f"unknown({orientation})")
+
+
+SHEET_SIZE_NAMES: dict[int, str] = {
+    int(DrawingSheetSizeEnum.kDefaultDrawingSheetSize): "default",
+    int(DrawingSheetSizeEnum.kCustomDrawingSheetSize): "custom",
+    int(DrawingSheetSizeEnum.kA0DrawingSheetSize): "A0",
+    int(DrawingSheetSizeEnum.kA1DrawingSheetSize): "A1",
+    int(DrawingSheetSizeEnum.kA2DrawingSheetSize): "A2",
+    int(DrawingSheetSizeEnum.kA3DrawingSheetSize): "A3",
+    int(DrawingSheetSizeEnum.kA4DrawingSheetSize): "A4",
+}
+
+PAGE_ORIENTATION_NAMES: dict[int, str] = {
+    int(PageOrientationTypeEnum.kDefaultPageOrientation): "default",
+    int(PageOrientationTypeEnum.kLandscapePageOrientation): "landscape",
+    int(PageOrientationTypeEnum.kPortraitPageOrientation): "portrait",
+}
+
+DRAWING_VIEW_TYPE_NAMES: dict[int, str] = {
+    int(DrawingViewTypeEnum.kDefaultDrawingViewType): "default",
+    int(DrawingViewTypeEnum.kCustomDrawingViewType): "custom",
+    int(DrawingViewTypeEnum.kAuxiliaryDrawingViewType): "auxiliary",
+    int(DrawingViewTypeEnum.kOLEAttachmentDrawingViewType): "ole_attachment",
+    int(DrawingViewTypeEnum.kStandardDrawingViewType): "standard",
+    int(DrawingViewTypeEnum.kDetailDrawingViewType): "detail",
+    int(DrawingViewTypeEnum.kSectionDrawingViewType): "section",
+    int(DrawingViewTypeEnum.kProjectedDrawingViewType): "projected",
+    int(DrawingViewTypeEnum.kDraftDrawingViewType): "draft",
+    int(DrawingViewTypeEnum.kAssociativeDraftDrawingViewType): "associative_draft",
+    int(DrawingViewTypeEnum.kOverlayDrawingViewType): "overlay",
+}
+
+DRAWING_VIEW_STYLE_NAMES: dict[int, str] = {
+    int(DrawingViewStyleEnum.kHiddenLineDrawingViewStyle): "hidden_line",
+    int(DrawingViewStyleEnum.kHiddenLineRemovedDrawingViewStyle): "hidden_line_removed",
+    int(DrawingViewStyleEnum.kShadedDrawingViewStyle): "shaded",
+    int(DrawingViewStyleEnum.kFromBaseDrawingViewStyle): "from_base",
+    int(DrawingViewStyleEnum.kShadedHiddenLineDrawingViewStyle): "shaded_hidden_line",
+}
+
+
+def sheet_size_name(sheet_size: int) -> str:
+    """Return a paper size label for a DrawingSheetSizeEnum integer."""
+    return SHEET_SIZE_NAMES.get(int(sheet_size), f"unknown({sheet_size})")
+
+
+def page_orientation_name(orientation: int) -> str:
+    """Return a lowercase label for a PageOrientationTypeEnum integer."""
+    return PAGE_ORIENTATION_NAMES.get(int(orientation), f"unknown({orientation})")
+
+
+def drawing_view_type_name(view_type: int) -> str:
+    """Return a normalized lowercase label for a DrawingViewTypeEnum integer."""
+    return DRAWING_VIEW_TYPE_NAMES.get(int(view_type), f"unknown({view_type})")
+
+
+def drawing_view_style_name(view_style: int) -> str:
+    """Return a normalized lowercase label for a DrawingViewStyleEnum integer."""
+    return DRAWING_VIEW_STYLE_NAMES.get(int(view_style), f"unknown({view_style})")
