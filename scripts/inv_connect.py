@@ -425,26 +425,43 @@ def silent_operation(app: Any) -> Iterator[Any]:
     """Suppress interactive Inventor dialogs for the duration of the block.
 
     Always restores app.SilentOperation to its original boolean state in finally.
+    When unwinding from an active exception, teardown COM/RPC errors are suppressed
+    so a crashed or disconnected Inventor server never masks the root-cause exception.
     """
     previous = bool(getattr(app, "SilentOperation", False))
     app.SilentOperation = True
+    unwinding = False
     try:
         yield app
+    except BaseException:
+        unwinding = True
+        raise
     finally:
-        app.SilentOperation = previous
+        try:
+            app.SilentOperation = previous
+        except Exception:
+            if not unwinding:
+                raise
 
 
 @contextmanager
 def inventor_transaction(app: Any, doc: Any, name: str) -> Iterator[Any]:
     """Wrap mutating COM calls in an atomic Inventor TransactionManager transaction.
 
-    Calls txn.End() on normal exit and txn.Abort() if any exception is raised.
+    Calls txn.End() on normal exit and defensively calls txn.Abort() when unwinding
+    from an exception so a crashed or disconnected Inventor RPC server never masks
+    the root-cause exception with AttributeError or RPC unavailable errors.
     """
     txn = app.TransactionManager.StartTransaction(doc, name)
     try:
         yield txn
-    except Exception:
-        txn.Abort()
+    except BaseException:
+        try:
+            abort_fn = getattr(txn, "Abort", None)
+            if callable(abort_fn):
+                abort_fn()
+        except Exception:
+            pass
         raise
     else:
         txn.End()

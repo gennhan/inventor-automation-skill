@@ -598,12 +598,18 @@ def format_parts_list_tcvn(
                 pass
         if hasattr(parts_list, "TableDirection"):
             try:
-                parts_list.TableDirection = table_dir_enum
+                cur_td = getattr(parts_list, "TableDirection", None)
+                td_int = int(table_dir_enum)
+                if cur_td is None or int(cur_td) != td_int:
+                    parts_list.TableDirection = td_int
             except Exception:
                 pass
         if hasattr(parts_list, "HeadingPlacement"):
             try:
-                parts_list.HeadingPlacement = heading_enum
+                cur_hp = getattr(parts_list, "HeadingPlacement", None)
+                hp_int = int(heading_enum)
+                if cur_hp is None or int(cur_hp) != hp_int:
+                    parts_list.HeadingPlacement = hp_int
             except Exception:
                 pass
 
@@ -639,12 +645,12 @@ def format_parts_list_tcvn(
                     v_align = _ALIGNMENT_MAP.get(str(spec.get("value_alignment", "left")).lower())
                     if t_align is not None and hasattr(col, "TitleHorizontalJustification"):
                         try:
-                            col.TitleHorizontalJustification = t_align
+                            col.TitleHorizontalJustification = int(t_align)
                         except Exception:
                             pass
                     if v_align is not None and hasattr(col, "ValueHorizontalJustification"):
                         try:
-                            col.ValueHorizontalJustification = v_align
+                            col.ValueHorizontalJustification = int(v_align)
                         except Exception:
                             pass
 
@@ -802,8 +808,7 @@ def format_parts_list_tcvn(
 
         total_rows_after = int(getattr(rows_col, "Count", 0)) if rows_col is not None else 0
 
-    with silent_operation(app):
-        _run_in_transaction(app, doc, "Format Parts List TCVN (MODIFY_BK)", _apply)
+    _run_in_transaction(app, doc, "Format Parts List TCVN (MODIFY_BK)", _apply)
 
     return {
         "ok": True,
@@ -896,8 +901,7 @@ def add_parts_list(
         added_index = max(1, int(getattr(plist_col, "Count", 1)))
         return plist
 
-    with silent_operation(app):
-        _run_in_transaction(app, doc, "Add Parts List", _create)
+    _run_in_transaction(app, doc, "Add Parts List", _create)
 
     format_report: dict[str, Any] | None = None
     if format_tcvn:
@@ -1088,8 +1092,7 @@ def add_auto_balloons(
             except Exception as exc:
                 warnings.append(f"Skipped balloon for '{comp_key}': {exc}")
 
-    with silent_operation(app):
-        _run_in_transaction(app, doc, "Add Auto Balloons", _apply)
+    _run_in_transaction(app, doc, "Add Auto Balloons", _apply)
 
     return {
         "ok": True,

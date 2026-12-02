@@ -530,8 +530,12 @@ class InventorSession:
         doc_type_enum, template_key = _DOC_TYPE_ALIAS[key]
         resolved_template = self._resolve_template(template_key, template_path)
 
-        with self.silent():
-            new_doc = self.app.Documents.Add(doc_type_enum, resolved_template, bool(create_visible))
+        if int(doc_type_enum) == int(DocumentTypeEnum.kDrawingDocumentObject):
+            # Avoid SilentOperation=True when opening drawing templates in Inventor 2021
+            new_doc = self.app.Documents.Add(int(doc_type_enum), resolved_template, bool(create_visible))
+        else:
+            with self.silent():
+                new_doc = self.app.Documents.Add(int(doc_type_enum), resolved_template, bool(create_visible))
         self.doc = new_doc
         return self._remember(new_doc)
 

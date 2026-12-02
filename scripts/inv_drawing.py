@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import math
 import os
+import re
+import unicodedata
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -698,7 +700,9 @@ def sync_sheet_names(
                 }
             )
 
-    _run_in_transaction(app, doc, "Sync Drawing Sheet Names", _apply)
+    # Sheet rename is a sheet-level structural property mutation; run outside API transactions
+    # for Autodesk Inventor 2021 (Major 25) COM stability.
+    _apply()
 
     return {
         "ok": True,
@@ -913,12 +917,14 @@ def create_drawing_from_template(
     tpl_info = resolve_drawing_template(app, template_path=template_path)
     warnings: list[str] = list(tpl_info["warnings"])
 
-    with silent_operation(app):
-        drawing_doc = app.Documents.Add(
-            int(DocumentTypeEnum.kDrawingDocumentObject),
-            tpl_info["template_path"],
-            bool(create_visible),
-        )
+    # Avoid setting app.SilentOperation = True while opening TTCN-Arial - Inventor 2021.idw
+    # or mutating sheet structure; Inventor 2021 (Major 25) can crash RPC when SilentOperation
+    # or user API transactions wrap drawing template/sheet structural mutations.
+    drawing_doc = app.Documents.Add(
+        int(DocumentTypeEnum.kDrawingDocumentObject),
+        tpl_info["template_path"],
+        bool(create_visible),
+    )
 
     target_sheet, preset_matched = _match_preset_sheet(drawing_doc, canonical_preset)
     if not preset_matched:
@@ -931,17 +937,23 @@ def create_drawing_from_template(
     if callable(activate_fn):
         activate_fn()
 
+    target_sheet_name_l = str(getattr(target_sheet, "Name", "") or "").strip().lower()
     pruned_sheets: list[str] = []
 
     def _configure_sheet() -> None:
         if prune_unused_sheets:
             sheets_col = getattr(drawing_doc, "Sheets", None)
             if sheets_col is not None and int(getattr(sheets_col, "Count", 0)) > 1:
-                to_delete = [
-                    sh for _idx, sh in iter_com_collection(sheets_col) if sh is not target_sheet
-                ]
-                for other in to_delete:
+                sheet_count = int(getattr(sheets_col, "Count", 0))
+                # Always iterate deletions in reverse 1-based index order to avoid
+                # COM collection index-shift corruption.
+                for idx in range(sheet_count, 0, -1):
+                    other = get_com_item(sheets_col, idx)
                     other_name = str(getattr(other, "Name", "") or "")
+                    if other is target_sheet or (
+                        target_sheet_name_l and other_name.strip().lower() == target_sheet_name_l
+                    ):
+                        continue
                     other.Delete(False)
                     pruned_sheets.append(other_name)
 
@@ -951,16 +963,26 @@ def create_drawing_from_template(
                 orientation=orientation,
                 sheet_preset=canonical_preset,
             )
-            size_enum = zones["sheet_size_enum"]
-            orient_enum = zones["orientation_enum"]
-            change_size_fn = getattr(target_sheet, "ChangeSize", None)
-            if callable(change_size_fn):
-                change_size_fn(size_enum)
-            else:
-                target_sheet.Size = size_enum
-            target_sheet.Orientation = orient_enum
+            size_enum = int(zones["sheet_size_enum"])
+            orient_enum = int(zones["orientation_enum"])
 
-    _run_in_transaction(app, drawing_doc, f"Configure Sheet ({canonical_preset})", _configure_sheet)
+            raw_cur_size = getattr(target_sheet, "Size", None)
+            cur_size_int = int(raw_cur_size) if raw_cur_size is not None else None
+            if cur_size_int != size_enum:
+                change_size_fn = getattr(target_sheet, "ChangeSize", None)
+                if callable(change_size_fn):
+                    change_size_fn(size_enum)
+                else:
+                    target_sheet.Size = size_enum
+
+            raw_cur_orient = getattr(target_sheet, "Orientation", None)
+            cur_orient_int = int(raw_cur_orient) if raw_cur_orient is not None else None
+            if cur_orient_int != orient_enum:
+                target_sheet.Orientation = orient_enum
+
+    # Execute sheet structural mutations (Delete, Size/ChangeSize, Orientation) outside
+    # inventor_transaction() to prevent Inventor 2021 (Major 25) RPC server crashes.
+    _configure_sheet()
 
     border_name, tb_name = _ensure_border_and_title_block(
         drawing_doc, target_sheet, canonical_preset, warnings
@@ -1343,16 +1365,303 @@ def add_detail_view(
     return det_view, meta
 
 
+def _extract_point3d_cm(pt: Any) -> list[float] | None:
+    """Safely read an Inventor 3D Point (internal ``cm``) as ``[x_cm, y_cm, z_cm]``."""
+    if pt is None:
+        return None
+    try:
+        if isinstance(pt, (list, tuple)) and len(pt) >= 3:
+            vals = [float(pt[0]), float(pt[1]), float(pt[2])]
+        else:
+            vals = [float(pt.X), float(pt.Y), float(pt.Z)]
+    except Exception:
+        return None
+    if not all(math.isfinite(v) for v in vals):
+        return None
+    return vals
+
+
+def _range_box_extents_cm(box: Any) -> tuple[list[float], list[float]] | None:
+    """Safely extract ``(min_cm, max_cm)`` from an Inventor COM ``Box``."""
+    if box is None:
+        return None
+    try:
+        min_pt = getattr(box, "MinPoint", None)
+        max_pt = getattr(box, "MaxPoint", None)
+    except Exception:
+        return None
+    lo = _extract_point3d_cm(min_pt)
+    hi = _extract_point3d_cm(max_pt)
+    if lo is None or hi is None:
+        return None
+    # Reject empty/uninitialized Inventor sentinel RangeBoxes (e.g. Min > Max or +/-1e30)
+    if any(lo[i] > hi[i] for i in range(3)):
+        return None
+    if any(abs(v) > 1e12 for v in (*lo, *hi)):
+        return None
+    return lo, hi
+
+
+def _extents_cm_to_positive_size_mm(
+    extents_cm: tuple[list[float], list[float]] | None,
+) -> list[float] | None:
+    """Convert ``(min_cm, max_cm)`` to strictly positive ``[dx_mm, dy_mm, dz_mm]`` (``* 10.0``)."""
+    if extents_cm is None:
+        return None
+    lo, hi = extents_cm
+    dims_mm: list[float] = []
+    for i in range(3):
+        dim_mm = cm_to_mm(float(hi[i]) - float(lo[i]))  # Inventor cm -> mm (* 10.0)
+        if not math.isfinite(dim_mm) or dim_mm <= 0.0:
+            return None
+        rounded = round(dim_mm, 6)
+        dims_mm.append(float(rounded if rounded > 0.0 else dim_mm))
+    return dims_mm
+
+
+def _positive_dims_mm(values: Sequence[Any] | None) -> list[float] | None:
+    if values is None or len(values) < 3:
+        return None
+    dims: list[float] = []
+    for raw in values[:3]:
+        if raw is None or isinstance(raw, bool):
+            return None
+        try:
+            val = float(raw)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(val) or val <= 0.0:
+            return None
+        dims.append(val)
+    return dims
+
+
+def _union_com_collection_range_boxes_cm(
+    collection: Any,
+    *,
+    box_attr: str = "RangeBox",
+    prefer_solid: bool = False,
+    skip_suppressed: bool = False,
+) -> tuple[list[float], list[float]] | None:
+    """Union RangeBoxes from a 1-based Inventor COM collection via ``Count`` + ``Item(i)``."""
+    if collection is None:
+        return None
+    try:
+        count = int(getattr(collection, "Count", 0) or 0)
+    except Exception:
+        return None
+    if count <= 0:
+        return None
+    item_fn = getattr(collection, "Item", None)
+    if not callable(item_fn):
+        return None
+
+    solid_min: list[float] | None = None
+    solid_max: list[float] | None = None
+    any_min: list[float] | None = None
+    any_max: list[float] | None = None
+
+    for idx in range(1, count + 1):
+        try:
+            entry = item_fn(idx)
+        except Exception:
+            continue
+        if entry is None:
+            continue
+        if skip_suppressed:
+            try:
+                if bool(getattr(entry, "Suppressed", False)):
+                    continue
+            except Exception:
+                pass
+        try:
+            box = getattr(entry, box_attr, None)
+        except Exception:
+            box = None
+        ext = _range_box_extents_cm(box)
+        if ext is None:
+            continue
+        lo, hi = ext
+        if any_min is None:
+            any_min = list(lo)
+            any_max = list(hi)
+        else:
+            assert any_max is not None
+            any_min = [min(any_min[i], lo[i]) for i in range(3)]
+            any_max = [max(any_max[i], hi[i]) for i in range(3)]
+
+        if prefer_solid:
+            try:
+                is_solid = bool(getattr(entry, "IsSolid", True))
+            except Exception:
+                is_solid = True
+            if is_solid:
+                if solid_min is None:
+                    solid_min = list(lo)
+                    solid_max = list(hi)
+                else:
+                    assert solid_max is not None
+                    solid_min = [min(solid_min[i], lo[i]) for i in range(3)]
+                    solid_max = [max(solid_max[i], hi[i]) for i in range(3)]
+
+    if prefer_solid and solid_min is not None and solid_max is not None:
+        if _extents_cm_to_positive_size_mm((solid_min, solid_max)) is not None:
+            return solid_min, solid_max
+    if any_min is not None and any_max is not None:
+        return any_min, any_max
+    return None
+
+
+def _union_work_planes_extents_cm(work_planes: Any) -> tuple[list[float], list[float]] | None:
+    """Last-resort bounding-box fallback using 1-based ``ComponentDefinition.WorkPlanes``."""
+    ext = _union_com_collection_range_boxes_cm(work_planes, box_attr="RangeBox")
+    if ext is not None and _extents_cm_to_positive_size_mm(ext) is not None:
+        return ext
+    if work_planes is None:
+        return None
+    try:
+        count = int(getattr(work_planes, "Count", 0) or 0)
+    except Exception:
+        return None
+    item_fn = getattr(work_planes, "Item", None)
+    if count <= 0 or not callable(item_fn):
+        return None
+
+    u_min: list[float] | None = None
+    u_max: list[float] | None = None
+    for idx in range(1, count + 1):
+        try:
+            wp = item_fn(idx)
+            plane = getattr(wp, "Plane", None) if wp is not None else None
+            root = _extract_point3d_cm(getattr(plane, "RootPoint", None)) if plane is not None else None
+        except Exception:
+            root = None
+        if root is None or any(abs(v) > 1e12 for v in root):
+            continue
+        if u_min is None:
+            u_min = list(root)
+            u_max = list(root)
+        else:
+            assert u_max is not None
+            u_min = [min(u_min[i], root[i]) for i in range(3)]
+            u_max = [max(u_max[i], root[i]) for i in range(3)]
+    if u_min is not None and u_max is not None:
+        return u_min, u_max
+    return None
+
+
 def _infer_model_size_mm(model_doc: Any) -> list[float]:
-    """Read 3D bounding box [dx, dy, dz] in mm from ``inv_measure.collect_bounding_box``."""
-    bbox = collect_bounding_box(model_doc, include_bodies=False)
-    overall = bbox.get("overall_mm") or bbox.get("bounding_box_mm")
-    if isinstance(overall, Mapping):
-        dx = overall.get("dx") or overall.get("size_x")
-        dy = overall.get("dy") or overall.get("size_y")
-        dz = overall.get("dz") or overall.get("size_z")
-        if all(v is not None and float(v) > 0 for v in (dx, dy, dz)):
-            return [float(dx), float(dy), float(dz)]
+    """Read 3D bounding box ``[dx_mm, dy_mm, dz_mm]`` in mm (Inventor ``cm -> mm`` via ``* 10.0``).
+
+    Resolution order for live Inventor 2021+ COM ``PartDocument`` / ``AssemblyDocument``:
+    (a) ``ComponentDefinition.RangeBox`` (if exposed and valid),
+    (b) union of 1-based ``ComponentDefinition.SurfaceBodies.Item(i).RangeBox``,
+    (c) union of 1-based ``ComponentDefinition.Occurrences.Item(i).RangeBox`` (assemblies),
+    (d) fallback to ``PreciseRangeBox``, ``inv_measure.collect_bounding_box``, and ``WorkPlanes``.
+    """
+    comp_def = getattr(model_doc, "ComponentDefinition", None)
+
+    if comp_def is not None:
+        # (a) ComponentDefinition.RangeBox
+        try:
+            dims = _extents_cm_to_positive_size_mm(
+                _range_box_extents_cm(getattr(comp_def, "RangeBox", None))
+            )
+            if dims is not None:
+                return dims
+        except Exception:
+            pass
+
+        # (b) Union of 1-based ComponentDefinition.SurfaceBodies.Item(i).RangeBox
+        try:
+            dims = _extents_cm_to_positive_size_mm(
+                _union_com_collection_range_boxes_cm(
+                    getattr(comp_def, "SurfaceBodies", None),
+                    box_attr="RangeBox",
+                    prefer_solid=True,
+                )
+            )
+            if dims is not None:
+                return dims
+        except Exception:
+            pass
+
+        # (c) Union of 1-based ComponentDefinition.Occurrences.Item(i).RangeBox (assemblies)
+        try:
+            dims = _extents_cm_to_positive_size_mm(
+                _union_com_collection_range_boxes_cm(
+                    getattr(comp_def, "Occurrences", None),
+                    box_attr="RangeBox",
+                    prefer_solid=False,
+                    skip_suppressed=True,
+                )
+            )
+            if dims is not None:
+                return dims
+        except Exception:
+            pass
+
+        # (d.1) Fallback to ComponentDefinition.PreciseRangeBox / SurfaceBodies.PreciseRangeBox
+        try:
+            dims = _extents_cm_to_positive_size_mm(
+                _range_box_extents_cm(getattr(comp_def, "PreciseRangeBox", None))
+            )
+            if dims is not None:
+                return dims
+        except Exception:
+            pass
+
+        try:
+            dims = _extents_cm_to_positive_size_mm(
+                _union_com_collection_range_boxes_cm(
+                    getattr(comp_def, "SurfaceBodies", None),
+                    box_attr="PreciseRangeBox",
+                    prefer_solid=True,
+                )
+            )
+            if dims is not None:
+                return dims
+        except Exception:
+            pass
+
+    # Fallback via inv_measure.collect_bounding_box (supporting both live size_mm/size_*_mm
+    # and legacy overall_mm/bounding_box_mm shapes)
+    try:
+        bbox = collect_bounding_box(model_doc, include_bodies=False)
+    except Exception:
+        bbox = None
+    if isinstance(bbox, Mapping):
+        dims = _positive_dims_mm(bbox.get("size_mm"))
+        if dims is not None:
+            return dims
+        dims = _positive_dims_mm(
+            (bbox.get("size_x_mm"), bbox.get("size_y_mm"), bbox.get("size_z_mm"))
+        )
+        if dims is not None:
+            return dims
+        overall = bbox.get("overall_mm") or bbox.get("bounding_box_mm")
+        if isinstance(overall, Mapping):
+            dims = _positive_dims_mm(
+                (
+                    overall.get("dx") if overall.get("dx") is not None else overall.get("size_x"),
+                    overall.get("dy") if overall.get("dy") is not None else overall.get("size_y"),
+                    overall.get("dz") if overall.get("dz") is not None else overall.get("size_z"),
+                )
+            )
+            if dims is not None:
+                return dims
+
+    # (d.2) Last-resort fallback to ComponentDefinition.WorkPlanes
+    if comp_def is not None:
+        try:
+            dims = _extents_cm_to_positive_size_mm(
+                _union_work_planes_extents_cm(getattr(comp_def, "WorkPlanes", None))
+            )
+            if dims is not None:
+                return dims
+        except Exception:
+            pass
+
     raise RuntimeError(
         "Unable to determine model_size_mm from model B-Rep RangeBox; pass model_size_mm explicitly."
     )
@@ -1900,6 +2209,128 @@ def _resolve_text_style(drawing_doc: Any, style_name: str, warnings: list[str]) 
     return None, None
 
 
+_YCKT_BOILERPLATE_SIGNATURES: tuple[str, ...] = (
+    "tcvn 2263-1",
+    "tcvn 2263",
+    "kích thước theo phôi",
+    "kich thuoc theo phoi",
+    "yêu cầu kỹ thuật",
+    "yeu cau ky thuat",
+    "dung sai chung",
+    "dung sai các kích thước còn lại",
+    "dung sai cac kich thuoc con lai",
+)
+
+
+def _normalize_note_text_for_match(*blobs: Any) -> str:
+    parts: list[str] = []
+    for blob in blobs:
+        if blob is None:
+            continue
+        raw = str(blob)
+        if not raw:
+            continue
+        stripped = re.sub(r"<[^>]+>", " ", raw)
+        normalized = unicodedata.normalize("NFC", stripped)
+        parts.append(" ".join(normalized.split()).lower())
+    return " ".join(p for p in parts if p)
+
+
+def _is_yckt_boilerplate_note(note: Any) -> tuple[bool, str]:
+    """Return ``(is_match, snippet)`` if ``note`` matches legacy template boilerplate or YCKT text."""
+    try:
+        plain = str(getattr(note, "Text", "") or "")
+    except Exception:
+        plain = ""
+    try:
+        formatted = str(getattr(note, "FormattedText", "") or "")
+    except Exception:
+        formatted = ""
+    combined = _normalize_note_text_for_match(plain, formatted)
+    if not combined:
+        return False, ""
+    signatures = set(_YCKT_BOILERPLATE_SIGNATURES) | {
+        unicodedata.normalize("NFC", str(code)).lower() for code in FORBIDDEN_STANDARD_CODES
+    }
+    matched = any(sig in combined for sig in signatures)
+    snippet = " ".join((plain or re.sub(r"<[^>]+>", " ", formatted)).split())[:120]
+    return matched, snippet
+
+
+def _cleanup_existing_yckt_boilerplate_notes(
+    sheet: Any,
+    formatted_text: str,
+    text_style_obj: Any,
+    warnings: list[str],
+) -> tuple[list[dict[str, Any]], Any | None]:
+    """Delete (or in-place replace if undeletable) template boilerplate / YCKT ``GeneralNotes``.
+
+    Iterates strictly in reverse 1-based index order (``Count..1``) outside API transactions
+    for Inventor 2021 (Major 25) COM collection safety.
+    """
+    drawing_notes = getattr(sheet, "DrawingNotes", None)
+    general_notes = getattr(drawing_notes, "GeneralNotes", None) if drawing_notes is not None else None
+    if general_notes is None:
+        return [], None
+    try:
+        count = int(getattr(general_notes, "Count", 0) or 0)
+    except Exception:
+        return [], None
+    item_fn = getattr(general_notes, "Item", None)
+    if count <= 0 or not callable(item_fn):
+        return [], None
+
+    cleaned: list[dict[str, Any]] = []
+    replaced_in_place_note: Any | None = None
+    for idx in range(count, 0, -1):
+        try:
+            note = item_fn(idx)
+        except Exception as exc:
+            warnings.append(f"Failed to inspect GeneralNotes.Item({idx}): {exc}")
+            continue
+        if note is None:
+            continue
+        is_boilerplate, snippet = _is_yckt_boilerplate_note(note)
+        if not is_boilerplate:
+            continue
+
+        delete_fn = getattr(note, "Delete", None)
+        deleted = False
+        if callable(delete_fn):
+            try:
+                delete_fn()
+                cleaned.append({"index": idx, "action": "deleted", "text_snippet": snippet})
+                deleted = True
+            except Exception as exc:
+                warnings.append(
+                    f"Failed to delete boilerplate GeneralNote at index {idx} ('{snippet}'): {exc}"
+                )
+        if deleted:
+            continue
+
+        # Secondary fallback if Delete() is unavailable/blocked: overwrite text so forbidden codes never persist
+        if replaced_in_place_note is None and hasattr(note, "FormattedText"):
+            try:
+                note.FormattedText = formatted_text
+                if text_style_obj is not None and hasattr(note, "TextStyle"):
+                    try:
+                        note.TextStyle = text_style_obj
+                    except Exception:
+                        pass
+                replaced_in_place_note = note
+                cleaned.append({"index": idx, "action": "replaced_in_place", "text_snippet": snippet})
+                continue
+            except Exception as exc:
+                warnings.append(
+                    f"Failed to overwrite boilerplate GeneralNote at index {idx} ('{snippet}'): {exc}"
+                )
+        warnings.append(
+            f"Matched boilerplate GeneralNote at index {idx} ('{snippet}') could not be removed."
+        )
+
+    return cleaned, replaced_in_place_note
+
+
 def add_technical_requirements_note(
     app: Any,
     sheet: Any,
@@ -1910,12 +2341,17 @@ def add_technical_requirements_note(
     text_style_name: str = DEFAULT_YCKT_TEXT_STYLE,
     position_mm: Sequence[float] | None = None,
     box_width_mm: float | None = None,
+    replace_existing_boilerplate: bool = True,
     drawing_doc: Any = None,
 ) -> dict[str, Any]:
     """Add Technical Requirements (``YCKT``) ``GeneralNote`` above the ``KTM`` title block.
 
     Defaults to Arial ``TCVN 2.5 (YCKT)`` TextStyle and STV A05 ``"Dung sai chung theo ISO 2768-mK."``.
     Rejects fabricated standard codes such as ``TCVN 2263-1``.
+    When ``replace_existing_boilerplate=True`` (default), cleanly removes pre-existing template
+    boilerplate/YCKT ``GeneralNotes`` (such as legacy ``TCVN 2263-1`` notes in
+    ``TTCN-Arial - Inventor 2021.idw``) in reverse index order outside transactions before
+    inserting the STV-compliant ``ISO 2768-mK`` note.
     """
     # Guard against fabricated standard codes (e.g. TCVN 2263-1)
     for text_blob in [general_tolerance, *(lines or ())]:
@@ -1940,6 +2376,17 @@ def add_technical_requirements_note(
     doc_owner = drawing_doc or getattr(sheet, "Parent", None)
     warnings: list[str] = []
     text_style_obj, resolved_style_name = _resolve_text_style(doc_owner, text_style_name, warnings)
+
+    # Clean pre-existing template boilerplate / legacy YCKT GeneralNotes (reverse index, outside transaction)
+    removed_boilerplate_notes: list[dict[str, Any]] = []
+    reused_note: Any | None = None
+    if replace_existing_boilerplate:
+        removed_boilerplate_notes, reused_note = _cleanup_existing_yckt_boilerplate_notes(
+            sheet,
+            formatted_text,
+            text_style_obj,
+            warnings,
+        )
 
     # Compute default position directly above the title block (mm)
     if position_mm is not None:
@@ -1992,7 +2439,10 @@ def add_technical_requirements_note(
             return general_notes.AddFitted(pos_cm, formatted_text, text_style_obj)
         return general_notes.AddFitted(pos_cm, formatted_text)
 
-    note = _run_in_transaction(app, doc_owner, "Add Technical Requirements Note (YCKT)", _create)
+    if reused_note is not None:
+        note = reused_note
+    else:
+        note = _run_in_transaction(app, doc_owner, "Add Technical Requirements Note (YCKT)", _create)
 
     return {
         "ok": True,
@@ -2004,6 +2454,9 @@ def add_technical_requirements_note(
         "general_tolerance": general_tolerance,
         "position_mm": [round(x_mm, 4), round(y_mm, 4)],
         "position_cm": [round(mm_to_cm(x_mm), 6), round(mm_to_cm(y_mm), 6)],
+        "replace_existing_boilerplate": bool(replace_existing_boilerplate),
+        "removed_boilerplate_count": len(removed_boilerplate_notes),
+        "removed_boilerplate_notes": removed_boilerplate_notes,
         "warnings": warnings,
     }
 

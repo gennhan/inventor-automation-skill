@@ -440,17 +440,33 @@ def _validate_point_mm(pt: Sequence[float], label: str) -> tuple[float, float]:
     return xf, yf
 
 
+def _points_close_mm(
+    a: tuple[float, float],
+    b: tuple[float, float],
+    *,
+    abs_tol: float = 1e-6,
+) -> bool:
+    return math.isclose(a[0], b[0], abs_tol=abs_tol) and math.isclose(a[1], b[1], abs_tol=abs_tol)
+
+
 def _normalize_leader_points_mm(
     leader_points_mm: Sequence[Sequence[float]] | None,
     target_point_mm: Sequence[float] | None = None,
     *,
     default_offset_mm: tuple[float, float] = (15.0, 12.0),
 ) -> list[tuple[float, float]]:
-    """Normalize leader polyline points in mm: [symbol_anchor_mm, ..., target_tip_mm]."""
+    """Normalize leader polyline points in mm without duplicating endpoints.
+
+    Preserves caller-supplied ``leader_points_mm`` ordering (deduplicating consecutive identical
+    vertices within ``1e-6`` mm) and avoids appending ``target_point_mm`` when it already
+    matches either the first or last point in ``leader_points_mm`` within ``1e-6`` mm.
+    """
     points: list[tuple[float, float]] = []
     if leader_points_mm is not None:
         for idx, pt in enumerate(leader_points_mm):
-            points.append(_validate_point_mm(pt, f"leader_points_mm[{idx}]"))
+            validated = _validate_point_mm(pt, f"leader_points_mm[{idx}]")
+            if not points or not _points_close_mm(points[-1], validated):
+                points.append(validated)
 
     if target_point_mm is not None:
         target = _validate_point_mm(target_point_mm, "target_point_mm")
@@ -458,8 +474,9 @@ def _normalize_leader_points_mm(
             ox, oy = default_offset_mm
             points = [(target[0] + ox, target[1] + oy), target]
         else:
-            last = points[-1]
-            if not (math.isclose(last[0], target[0], abs_tol=1e-6) and math.isclose(last[1], target[1], abs_tol=1e-6)):
+            matches_first = _points_close_mm(points[0], target)
+            matches_last = _points_close_mm(points[-1], target)
+            if not (matches_first or matches_last):
                 points.append(target)
 
     if not points:
@@ -2081,17 +2098,26 @@ def configure_gdt_style_options(
             std_obj = _resolve_style_item(doc, "StandardStyles", standard_style_name)
             if std_obj is None:
                 raise LookupError(f"DrawingStandardStyle '{standard_style_name}' not found.")
-            styles_mgr.ActiveStandardStyle = std_obj
+            cur_std = getattr(styles_mgr, "ActiveStandardStyle", None)
+            cur_std_name = str(getattr(cur_std, "Name", "") or "").strip().lower()
+            new_std_name = str(getattr(std_obj, "Name", standard_style_name) or "").strip().lower()
+            if cur_std is not std_obj and cur_std_name != new_std_name:
+                styles_mgr.ActiveStandardStyle = std_obj
             changes.append(f"ActiveStandardStyle={standard_style_name}")
 
         active_std = getattr(styles_mgr, "ActiveStandardStyle", None)
         if active_std is not None:
             if first_angle_projection is not None:
-                active_std.FirstAngleProjection = bool(first_angle_projection)
-                changes.append(f"FirstAngleProjection={bool(first_angle_projection)}")
+                want_proj = bool(first_angle_projection)
+                if getattr(active_std, "FirstAngleProjection", None) != want_proj:
+                    active_std.FirstAngleProjection = want_proj
+                changes.append(f"FirstAngleProjection={want_proj}")
             if dec_enum is not None:
-                active_std.DecimalMarkerType = dec_enum
-                changes.append(f"Standard.DecimalMarkerType={decimal_marker_name(dec_enum)}")
+                dec_int = int(dec_enum)
+                cur_dec = getattr(active_std, "DecimalMarkerType", None)
+                if cur_dec is None or int(cur_dec) != dec_int:
+                    active_std.DecimalMarkerType = dec_int
+                changes.append(f"Standard.DecimalMarkerType={decimal_marker_name(dec_int)}")
 
         fcf_style = _resolve_active_fcf_style(doc, styles_mgr, fcf_style_name=fcf_style_name)
         if fcf_style is not None:
@@ -2101,8 +2127,11 @@ def configure_gdt_style_options(
                 changes.append(f"CopiedFeatureControlFrameStyle={target_fcf_name}")
 
             if dec_enum is not None:
-                fcf_style.DecimalMarkerType = dec_enum
-                changes.append(f"FCF.DecimalMarkerType={decimal_marker_name(dec_enum)}")
+                dec_int = int(dec_enum)
+                cur_fcf_dec = getattr(fcf_style, "DecimalMarkerType", None)
+                if cur_fcf_dec is None or int(cur_fcf_dec) != dec_int:
+                    fcf_style.DecimalMarkerType = dec_int
+                changes.append(f"FCF.DecimalMarkerType={decimal_marker_name(dec_int)}")
 
             if fcf_size_mm is not None:
                 fcf_style.Size = mm_to_cm(float(fcf_size_mm))  # mm -> Inventor internal cm
@@ -2145,8 +2174,11 @@ def configure_gdt_style_options(
             ls_cur = getattr(fcf_style, "LeaderStyle", None)
             if ls_cur is not None:
                 if arrow_enum is not None:
-                    ls_cur.ArrowheadType = arrow_enum
-                    changes.append(f"LeaderStyle.ArrowheadType={arrowhead_type_name(arrow_enum)}")
+                    arrow_int = int(arrow_enum)
+                    cur_arrow = getattr(ls_cur, "ArrowheadType", None)
+                    if cur_arrow is None or int(cur_arrow) != arrow_int:
+                        ls_cur.ArrowheadType = arrow_int
+                    changes.append(f"LeaderStyle.ArrowheadType={arrowhead_type_name(arrow_int)}")
                 if arrowhead_size_mm is not None:
                     ls_cur.ArrowheadSize = mm_to_cm(float(arrowhead_size_mm))  # mm -> Inventor internal cm
                     changes.append(f"LeaderStyle.ArrowheadSize={arrowhead_size_mm}mm")
@@ -2160,7 +2192,8 @@ def configure_gdt_style_options(
                     except Exception:
                         pass
 
-    _run_in_transaction(app, doc, "Configure GD&T Style Options", _apply)
+    # Execute StylesManager / standard style switches outside API transactions for Inventor 2021 stability.
+    _apply()
     after = get_gdt_style_options(app, doc, fcf_style_name=target_fcf_name)
 
     return {

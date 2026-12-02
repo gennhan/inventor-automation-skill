@@ -467,8 +467,8 @@ def convert_to_sheet_metal(
     part_doc, _comp_def = get_active_part_document(app, doc=doc)
     already = is_sheet_metal_document(part_doc)
     if not already:
-        with inventor_transaction(app, part_doc, "Convert Part to Sheet Metal"):
-            part_doc.SubType = SHEET_METAL_SUBTYPE_GUID
+        # Document SubType conversion is a structural mutation; run outside API transactions.
+        part_doc.SubType = SHEET_METAL_SUBTYPE_GUID
         update2 = getattr(part_doc, "Update2", None)
         if callable(update2):
             update2(True)
@@ -522,8 +522,8 @@ def new_sheet_metal_part(
         )
 
     if not is_sheet_metal_document(doc):
-        with inventor_transaction(app, doc, "Ensure Sheet Metal SubType"):
-            doc.SubType = SHEET_METAL_SUBTYPE_GUID
+        # Document SubType conversion is a structural mutation; run outside API transactions.
+        doc.SubType = SHEET_METAL_SUBTYPE_GUID
 
     units = ensure_mmgs_units(doc)
     rule_result: dict[str, Any] | None = None
