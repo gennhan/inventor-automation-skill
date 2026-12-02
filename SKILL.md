@@ -11,10 +11,11 @@ This skill provides a standalone, 100% technical English Python COM automation t
 
 ## 1. Engineering Standards Priority (Mandatory Override)
 
-- **Default Standard:** Strictly default to **TCVN (Vietnamese Mechanical Standards)** and **ISO** (`ISO` drafting standard, `MMGS` units, **First-Angle Projection** `kFirstAngleProjection = 41729`).
-- **Mandatory Reference Loading:** Always read `references/tcvn_mechanical.md` before creating, configuring, or reviewing any 2D drawing (`.idw` / `.dwg`), limit/fit (`H7/g6`, `H7/k6`), GD&T frame, surface roughness callout, or weldment.
+- **Default Standard:** Strictly default to **TCVN (Vietnamese Mechanical Standards)** and **ISO** (company drawing template `TTCN-Arial - Inventor 2021.idw` with active standard `TCVN`, falling back to `ISO` only if no company template is found; `MMGS` units; **First-Angle Projection** `kFirstAngleProjection = 41729`; comma decimal separator on drawings).
+- **Mandatory Reference Loading:** Always load `references/tcvn_mechanical.md`, which routes to `standards/SKILL.md` (**STV Mechanical Standard v1.1.0+**, git submodule), before creating, configuring, or checking any 2D drawing (`.idw` / `.dwg`), limit/fit, GD&T frame, surface roughness callout, thread, standard part, or weldment. Take every numeric value from STV files or scripts (`python standards/scripts/<script>.py ... --json` or `.\.venv\Scripts\python.exe standards/scripts/<script>.py ... --json`); never from memory.
+- **STV Labels & Conflict Priority:** Surface every `[KN]` (practice-based recommendation) / `⚠️` (doubtful value) and every `"Chưa có"` (not yet covered) topic of STV to the user; do not fill gaps silently. Priority on conflict: **company template -> functional requirement -> STV -> Inventor defaults/Content Center**.
 - **GB/T, GB & JB/T Reference Only:** Treat any `GB/T`, `GB`, or `JB/T` tables as **reference only** unless the user explicitly requests Chinese drafting standards.
-- **No Fabricated TCVN Codes:** Never guess or invent undocumented TCVN codes; fall back to the harmonized `ISO` equivalent and flag it for user verification.
+- **No Fabricated TCVN Codes:** Cite only standard codes listed in STV `tieu_chuan` frontmatter; never guess or invent undocumented TCVN codes. Fall back to the harmonized `ISO` equivalent and flag it for user verification.
 
 ---
 
@@ -78,8 +79,8 @@ Wrap all mutating COM sequences with context managers from `scripts/inv_connect.
 
 ### 3.6 Active `.ipj` Project & Metric / Custom Company Templates
 - Verify `app.DesignProjectManager.ActiveDesignProject` is available before creating or saving files.
-- Resolve templates through `resolve_metric_templates(app)` which searches exact Metric/ISO names (`Standard (mm).ipt`, `Sheet Metal (mm).ipt`, `Standard (mm).iam`, `ISO.idw`, `ISO.dwg`), generic company names (`Standard.ipt`, `Standard.iam`), 1-level subfolders (skipping `OldVersions`), and Public Documents Metric fallbacks.
-- Set `INV_DRAWING_TEMPLATE` to pin a specific custom company `.idw` or `.dwg` title-block template.
+- Resolve templates through `resolve_metric_templates(app)` which prioritizes company templates (`TTCN-Arial - Inventor 2021.idw`, `Standard.ipt`, `Standard.iam`) and searches exact Metric/ISO names (`Standard (mm).ipt`, `Sheet Metal (mm).ipt`, `Standard (mm).iam`, `ISO.idw`, `ISO.dwg`), 1-level subfolders (skipping `OldVersions`), and Public Documents Metric fallbacks.
+- For 2D drawings, use the company master template (`TTCN-Arial - Inventor 2021.idw`, active standard `TCVN`, per `references/company_template_vba_spec.md`) first; fall back to `ISO.idw` / `ISO.dwg` only when the company template is unavailable and report the fallback to the user. Set `INV_DRAWING_TEMPLATE` to pin a specific custom company `.idw` or `.dwg` title-block template.
 
 ### 3.7 Multi-Version Capability Gating (`Major 25` Floor)
 Always run `inv_capability_probe` before invoking any post-2021 Inventor API:
@@ -143,7 +144,7 @@ Or via MCP discovery (`inv_call_tool`):
 | Lead-screw / belt motor torque & inertia sizing | `scripts/drive_sizing.py` | `inv_drive_sizing` |
 | Execution core, verification & Inventor COM recovery | `scripts/core/` (`state`, `verification`, `recovery`, `execution`, `capability`, `trace`) | Deterministic error classification (`MK_E_UNAVAILABLE`, `CoInitialize`, `Transaction` abort, etc.) |
 | Governed MCP server, policy, approval & opaque artifacts | `mcp-server/` (`server`, `discovery`, `gate`, `policy`, `approval`, `document_identity`, `artifact_access`) | `inv_search_tools`, `inv_describe_tool`, `inv_call_tool`, `inv_read_artifact` |
-| TCVN / ISO mechanical drafting standards | - | `references/tcvn_mechanical.md` |
+| TCVN / ISO mechanical drafting standards | `standards/scripts/*.py` | `references/tcvn_mechanical.md`, `standards/SKILL.md` |
 | SolidWorks-to-Inventor port roadmap | - | `references/clone_port_map.md` |
 | Static skill integrity & English-only check | `scripts/validate_skill.py` | CI / pre-commit check |
 
@@ -179,9 +180,10 @@ Follow this disciplined sequence on every mechanical modeling or engineering rev
    - Inspect every captured PNG (directly or via opaque handles with `inv_read_artifact`) to verify the main body exists, proportions/orientations match intent, holes/slots pierce cleanly, there are no floating or intersecting bodies, and appearances are accurate.
    - If any geometric or visual defect is found, fix the model, rebuild, re-capture, and re-verify before reporting.
 6. **TCVN / ISO 2D Drafting & Delivery Discipline:**
-   - Load `references/tcvn_mechanical.md` before creating or reviewing `.idw`/`.dwg` drawings.
+   - Load `references/tcvn_mechanical.md` (routing to `standards/SKILL.md`) before creating or reviewing `.idw`/`.dwg` drawings, and source every fit, roughness, GD&T, thread, and standard-part value from STV files or `standards/scripts/*.py --json`.
    - Never treat a schematic outline as a manufacturable drawing: every hole, slot, port, boss, and overall/wall dimension must carry explicit size, quantity, and locating dimensions.
-   - Enforce **First-Angle Projection**, MMGS units, ISO/TCVN 2:1 line-weight hierarchy, hole-basis fits (`H7/g6`, `H7/k6`), and general tolerance notes (`TCVN 2263-1` / `ISO 2768-mK`).
+   - Enforce the company drawing template (`TTCN-Arial - Inventor 2021.idw`, standard `TCVN`, falling back to `ISO.idw` only if unavailable and reporting it), **First-Angle Projection**, MMGS units, comma decimal separator on drawings, ISO/TCVN 2:1 line-weight hierarchy, STV-verified hole-basis fits (`A04` / `fit_lookup.py`), and STV A05 general tolerance notes (`ISO 2768-mK` / `"Dung sai chung theo ISO 2768-mK."`).
+   - Run the STV pre-release checklist (`standards/references/C_trinh-bay-ban-ve/C10_checklist-kiem-tra-ban-ve.md`) before export (any `"Không đạt"` item blocks export), and surface all `[KN]`, `⚠️`, and `"Chưa có"` items to the user.
    - Use hole/slot tables for dense patterns; never use long leaders as substitutes for dimension chains, and never permit overlapping text, crossed leaders, or title-block intrusions.
    - Export STEP/PDF strictly via verified Translator Add-in CLSIDs into `CAD-Workspace\Inventor` and visually inspect rendered sheets before delivery.
 
@@ -239,5 +241,6 @@ When a task requires an Autodesk Inventor COM API not yet wrapped in `scripts/in
 ## 10. Reference Documentation
 
 - **Inventor API & Version Matrix (Major 25-31):** `references/inventor-api-matrix.md`
-- **Vietnamese Mechanical Engineering Standards (TCVN / ISO):** `references/tcvn_mechanical.md`
+- **Vietnamese Mechanical Engineering Standards (TCVN / ISO — STV Mechanical Standard):** `references/tcvn_mechanical.md`, `standards/SKILL.md`
+- **Company Templates & VBA/iLogic Automation Spec:** `references/company_template_vba_spec.md`
 - **SolidWorks-to-Inventor Clone & Port Map:** `references/clone_port_map.md`

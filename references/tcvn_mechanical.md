@@ -1,164 +1,130 @@
-# Vietnamese Mechanical Engineering Standards (TCVN) Reference
+# Vietnamese Mechanical Engineering Standards (TCVN / ISO) – Adapter to STV Mechanical Standard
 
-Use this reference whenever the user requests Vietnamese mechanical drawing standards (**TCVN**) or Vietnam manufacturing documentation. Most modern mechanical TCVN standards are harmonized with **ISO** and use **First-Angle Projection**.
+> Drop-in replacement for `references/tcvn_mechanical.md` in **SolidWorks Automation Skill** and **Inventor Automation Skill**. Same file in both skills.
+> Source of truth: **STV Mechanical Standard ≥ 1.1.0**, embedded as git submodule `standards/` at the skill root (see `standards/INTEGRATION.md`).
+> This file contains **no tolerance, size, roughness, or strength values**. It defines authority, CAD settings, and routing only. Do not add numeric engineering values here; add or correct them in STV Mechanical Standard instead.
+
+All paths below are relative to the skill root (the folder that contains `SKILL.md`). The agent's working directory may differ: build the full path from the location of `SKILL.md` before reading files or running scripts.
 
 ---
 
-## 1. Mandatory SolidWorks Document Baseline
+## 0. Authority and Mandatory Rules
 
-Configure every SolidWorks Part, Assembly, and Drawing under TCVN with these exact document settings:
+1. **Read `standards/SKILL.md` first** before creating, configuring, or reviewing any 2D drawing, limit/fit, GD&T frame, surface roughness callout, thread callout, standard part, weldment, title block, or strength check.
+2. **No values from memory.** Tolerances, fits, roughness, GD&T values, standard part dimensions, and material properties come only from `standards/references/` and `standards/data/`, or from the STV scripts:
+   ```
+   python standards/scripts/fit_lookup.py 40 H7/g6 --json
+   python standards/scripts/geom_tol.py daohuongkinh 30 7 --json
+   python standards/scripts/thread_tol.py M10 6H/6g 15 --json
+   python standards/scripts/gear_w.py 3 50
+   python standards/scripts/design_calc.py <command> ... --json
+   ```
+   Never hard-code standard values in Python, VBA, iLogic, or macro code; call the scripts at run time.
+3. **Labels must be surfaced.** If a value used carries **[KN]** (practice-based recommendation) or **⚠️** (doubtful value), or the topic is listed under "Chưa có" in `standards/SKILL.md`, tell the user explicitly. Do not fill gaps silently.
+4. **Priority on conflict:** company HSTK template / company rules → functional requirement → STV Mechanical Standard → CAD defaults (ISO template, Content Center, Toolbox, Design Accelerator).
+5. **No fabricated TCVN codes.** Cite only the standard codes that STV files list in their `tieu_chuan` frontmatter. If a code is not there, cite the harmonized ISO number and flag it for user verification.
+6. STV reference files are written in Vietnamese. Keep Vietnamese technical terms verbatim when they go onto drawings (title block, technical notes, BOM headers).
+7. `GB/T`, `GB`, `JB/T` content in this repository remains **reference only** unless the user explicitly requests Chinese standards.
 
-| Parameter | SolidWorks Setting | TCVN / ISO Basis |
+---
+
+## 1. Document Baseline (CAD settings)
+
+| Item | Rule | STV reference |
 | :--- | :--- | :--- |
-| **Overall Drafting Standard** | `ISO` | Harmonized TCVN-ISO |
-| **Unit System** | `MMGS` (mm, g, s) | TCVN 7583-1:2006 |
-| **Projection Type** | `First Angle` (Góc chiếu thứ nhất) | TCVN 8-30:2003 (ISO 128-30) |
-| **Decimal Separator** | Comma `,` (or dot `.` if CNC/ERP strictly requires) | TCVN 7284-0:2003 |
-| **Technical Font** | Unicode-safe font (`ISOCPEUR`, `Arial`, or company template font) | TCVN 7284-0:2003 (ISO 3098-0) |
+| Drawing template | **Company template first.** Inventor: `TTCN-Arial - Inventor 2021.idw` (active standard `TCVN`) per `references/company_template_vba_spec.md`. SolidWorks: company `.drwdot` / `.slddrt` from `standards/config/site.local.json`; if none is configured, use drafting standard `ISO` as a fallback and report that no company template was found. | `standards/references/S_phan-mem/S01_ap-dung-inventor-2021.md` §0–1, `S02_ap-dung-solidworks-2024.md` §1 |
+| Machine-specific paths | Template paths, layer names, sheet formats, title-block mapping, Python command: read `standards/config/site.local.json` (template: `site.example.json`). | `standards/config/` |
+| Projection | **First angle** (TCVN). Inventor `kFirstAngleProjection = 41729`; SolidWorks sheet projection = First angle. | `C03_hinh-chieu-hinh-cat-mat-cat.md` §1 |
+| Units | Millimetre (SolidWorks `MMGS`; Inventor templates mm / kg / deg). | – |
+| Decimal separator on drawings | **Comma** (`0,025`). Machine-readable JSON keeps dot. | `A01_khai-niem-va-cach-ghi-dung-sai.md` §6.1 |
+| Lines | Two widths, ratio 2:1; width group by sheet size per C02. Use company layers when the template defines them. | `C02_ti-le-net-ve-chu-viet.md` §2 |
+| Text | Font and heights from the company template; otherwise the height series in C02 §3. Do not override template text styles with a fixed default. | `C02_ti-le-net-ve-chu-viet.md` §3 |
+| Sheet, border, title block | Company template. C01 is for checking templates or building a new one (it documents both TCVN 3821-83 and ISO 5457/7200 variants). | `C01_kho-giay-khung-ban-ve-khung-ten.md` |
+| Material name in title block | Exact company material strings (Inventor: preset matrix in `references/company_template_vba_spec.md`). Material properties and designation rules: STV F01 (cross-reference table is [KN]). | `F01_vat-lieu-co-tinh-va-tuong-duong.md`, `C08_ban-ve-chi-tiet.md` §5 |
 
 ---
 
-## 2. Drawing Presentation Standards (Trình bày bản vẽ)
+## 2. Task Routing (task → STV file → script)
 
-### 2.1 Sheet Formats & Margins (TCVN 7285:2003 / ISO 5457)
+Paths are under `standards/references/`.
 
-| Format | Size (mm) | Default Orientation | Left Binding Margin | Top / Bottom / Right |
-| :--- | :--- | :--- | :--- | :--- |
-| **A0** | 841 x 1189 | Landscape | 20 mm | 10 mm |
-| **A1** | 594 x 841 | Landscape | 20 mm | 10 mm |
-| **A2** | 420 x 594 | Landscape | 20 mm | 10 mm |
-| **A3** | 297 x 420 | Landscape | 20 mm | 10 mm |
-| **A4** | 210 x 297 | Portrait | 20 mm | 10 mm |
-
-* **Frame Border:** Continuous wide line, minimum thickness `0.7 mm`.
-* **Custom Templates (Optional):** If available, load from `assets/templates-tcvn/` (e.g., `A4-TCVN.drwdot`, `A3-TCVN.drwdot`).
-
-### 2.2 Title Block & Parts List / BOM (TCVN 3821:2008 & TCVN 3824:2008)
-* **Title Block (Khung tên):** Bottom-right corner (or full bottom width on A4 portrait), max width `180 mm`. Required fields: Part Name (`Tên gọi`), Drawing No. (`Ký hiệu`), Material (`Vật liệu`), Scale (`Tỷ lệ`), Mass (`Khối lượng`), Sheet/Total (`Tờ/Số tờ`), Designed/Checked/Approved.
-* **Parts List / BOM (Bảng kê):** Placed directly above the title block (growing upward) on assembly drawings, or on a separate A4 sheet. Columns: `TT`, `Ký hiệu`, `Tên gọi`, `SL`, `Vật liệu`, `Ghi chú`.
-
-### 2.3 Scales, Lines & Text (TCVN 7286:2003, TCVN 8-20/24:2002, TCVN 7284-0:2003)
-* **Preferred Scales:** Full `1:1`; Enlargement `2:1, 5:1, 10:1, 20:1, 50:1`; Reduction `1:2, 1:5, 1:10, 1:20, 1:50, 1:100`.
-* **Line Width Ratio:** Maintain `2:1` between wide (`S`) and narrow (`S/2`) lines.
-  * A3/A4 default: `0.5 mm` (visible outlines) / `0.25 mm` (dimension, extension, hatch, centerlines).
-  * A0–A2 default: `0.7 mm` / `0.35 mm`.
-* **Line Types:** Visible edges (continuous wide), hidden edges (dashed narrow), centerlines/axes (long-dashed dotted narrow), cutting planes (long-dashed dotted narrow with wide ends).
-* **Text Height:** Nominal heights `2.5, 3.5, 5, 7, 10 mm`. Standard dimension text: `3.5 mm` on A3/A4.
-
-### 2.4 Views, Sections & Hatching (TCVN 8-30:2003, TCVN 8-40:2003, TCVN 8-50:2005)
-* **Projection Layout (First Angle):** Top view placed **below** front view; Left view placed to the **right** of front view. Always display the First-Angle projection symbol in the title block.
-* **Sections & Cuts (Hình cắt & Mặt cắt):** Label cutting planes with uppercase letters (`A-A`, `B-B`) using arrows pointing in the viewing direction. Do **not** hatch solid shafts, bolts, pins, keys, or thin ribs cut longitudinally.
-* **Hatching (Ký hiệu vật liệu):** Narrow continuous lines at $45^\circ$ (or $135^\circ$ for adjacent mating parts) for metals (`ISO Steel` / `ANSI31` pattern in SolidWorks); cross-hatched for plastics/non-metals.
-
-### 2.5 Dimensioning Rules (TCVN 7583-1:2006 / ISO 129-1)
-* Place values **above and parallel** to horizontal/inclined dimension lines, and to the **left** of vertical dimension lines (readable from bottom and right).
-* Closed filled arrows ($15^\circ$ to $30^\circ$), length `3.5–4 mm`.
-* Prefix rules: Diameter `Ø`, Radius `R`, Spherical diameter `SØ`, Square `□`, 45-degree chamfer `2x45°` (or `C2` only if explicitly requested).
-
----
-
-## 3. Limits, Fits & Hole/Shaft Tolerances (Dung sai lỗ & Lắp ghép)
-
-Standard basis: **TCVN 2244:1999 / TCVN 2244-1:2010 (ISO 286-1)** and **TCVN 2245:1999 (ISO 286-2)**.
-
-### 3.1 System Selection
-* **Default to Hole-Basis System (Hệ thống lỗ cơ bản - `H`):** Keep the hole lower deviation at zero (`H6, H7, H8, H9, H11`) and vary the shaft tolerance to achieve the desired fit.
-* Use **Shaft-Basis System (`h`)** only for standard commercial bright-drawn shafts, bearing outer rings, or multiple components mounted on a single unstepped shaft.
-
-### 3.2 Common Hole Tolerance Grades (Dung sai lỗ phổ biến)
-
-| Hole Class | Typical Manufacturing Process | Typical Engineering Application |
+| Task | Read | Script |
 | :--- | :--- | :--- |
-| **H6** | Honing, internal grinding, precision reaming | High-precision instrument spindles, master gauges |
-| **H7** | Reaming, fine boring, broaching, internal grinding | **Primary default for precision fits** (bearings, gears, couplings, dowel pins) |
-| **H8** | Fine turning, drilling + reaming, CNC milling | General sliding/running fits, sleeves, bushings |
-| **H9** | Standard CNC milling, drilling, boring | Loose fits, non-critical locating bores, keyways (`N9`/`JS9`) |
-| **H11** | Standard drilling, punching, flame/laser cutting | Clearance holes for fasteners, coarse moving parts |
+| Tolerance concepts, notation on drawings (part vs assembly) | `A_dung-sai/A01_khai-niem-va-cach-ghi-dung-sai.md` | – |
+| IT grades, fundamental deviations | `A_dung-sai/A02_cap-dung-sai-IT.md`, `A03_sai-lech-co-ban.md` | `fit_lookup.py D IT7`, `fit_lookup.py D H7` |
+| Choosing a fit by function | `A_dung-sai/A04_lap-ghep-uu-tien-va-chon-lap-ghep.md` | `fit_lookup.py D H7/g6` |
+| General tolerances note | `A_dung-sai/A05_dung-sai-chung.md` | – |
+| Rolling bearing seats (shaft / housing class, form tolerance, roughness, shoulders) | `A_dung-sai/A06_lap-ghep-o-lan.md`, `D_tra-cuu/D06_o-lan.md` | `fit_lookup.py` |
+| Keys, keyways, splines | `A_dung-sai/A07_then-va-then-hoa.md`, `D_tra-cuu/D03_then-tra-cuu.md` | `fit_lookup.py b N9` |
+| Angles and tapers | `A_dung-sai/A08_dung-sai-goc-va-con.md` | – |
+| Metric thread tolerances (6H/6g, engagement length) | `A_dung-sai/A09_dung-sai-ren-he-met.md` | `thread_tol.py M10 6H/6g L` |
+| Spur gear tolerances, gear data table | `A_dung-sai/A10_dung-sai-banh-rang.md`, `C_trinh-bay-ban-ve/C07_banh-rang-lo-xo-o-lan.md` | `gear_w.py m z` |
+| GD&T symbols, datums, frames | `B_hinh-hoc-nham/B01_dung-sai-hinh-dang-vi-tri.md` | – |
+| GD&T values by grade | `B_hinh-hoc-nham/B02_tri-so-dung-sai-hinh-hoc-theo-cap.md` | `geom_tol.py kind D grade` |
+| Surface roughness (selection, symbol, general symbol placement) | `B_hinh-hoc-nham/B03_nham-be-mat.md` (fit-specific tables in A06/A07/A10 take priority) | – |
+| Sheet sizes, borders, title block, folding | `C_trinh-bay-ban-ve/C01_kho-giay-khung-ban-ve-khung-ten.md` | – |
+| Scales, line types and widths, lettering | `C_trinh-bay-ban-ve/C02_ti-le-net-ve-chu-viet.md` | – |
+| Views, sections, hatching, parts not cut longitudinally | `C_trinh-bay-ban-ve/C03_hinh-chieu-hinh-cat-mat-cat.md` | – |
+| Dimensioning rules | `C_trinh-bay-ban-ve/C04_ghi-kich-thuoc.md` | – |
+| Thread representation and callouts, bolted joints | `C_trinh-bay-ban-ve/C05_ren-va-moi-ghep-ren.md` | – |
+| Keys, splines, pins, rivets, **weld symbols (ISO 2553)** | `C_trinh-bay-ban-ve/C06_then-then-hoa-chot-dinh-tan-han.md` | – |
+| Part drawing content, **technical notes template**, material designation | `C_trinh-bay-ban-ve/C08_ban-ve-chi-tiet.md` | – |
+| Assembly drawing, item numbers, **BOM (bảng kê)** | `C_trinh-bay-ban-ve/C09_ban-ve-lap.md` | – |
+| **Pre-release drawing checklist** | `C_trinh-bay-ban-ve/C10_checklist-kiem-tra-ban-ve.md` | – |
+| Thread sizes, tap drills | `D_tra-cuu/D01_ren-he-met.md` | – |
+| Bolts, socket screws, nuts, washers, clearance holes, counterbores, countersinks | `D_tra-cuu/D02_bu-long-dai-oc-vong-dem-lo-lap.md` | – |
+| Pins, retaining rings, preferred sizes, centre holes, chamfers | `D_tra-cuu/D04_chot.md`, `D05_vong-chan.md`, `D07_ket-cau-tieu-chuan-va-day-kich-thuoc.md` | – |
+| Strength checks (safety factor, fatigue, shafts, bolts, press fits, bearings life, AGMA gears, springs, welds) | `E_nguyen-ly-thiet-ke/E01`…`E09` | `design_calc.py` |
+| Design-for-structure checklist (Orlop) | `E_nguyen-ly-thiet-ke/E10_nguyen-tac-ket-cau.md` | – |
+| Full index with status of every file | `00_index.md` | – |
 
-### 3.3 Preferred Hole-Basis Fits (Các lắp ghép ưu tiên)
+Strength checks are preliminary (Shigley/AGMA) and require real loads from the user; never assume loads.
 
-| Fit Category | Fit Designation | Characteristics & Typical Application |
+---
+
+## 3. CAD Application Notes
+
+These are software settings, not engineering values. Detailed, machine-verified notes: `standards/references/S_phan-mem/S01_ap-dung-inventor-2021.md`, `S02_ap-dung-solidworks-2024.md` (S02 is `draft`: verify menu paths on screen), and `standards/INTEGRATION.md` §7 (Inventor 2021 API lessons).
+
+| Topic | SolidWorks | Inventor |
 | :--- | :--- | :--- |
-| **Loose Clearance** | `H11/c11` | Large clearance for dusty/corrosive environments, agricultural/heavy machinery |
-| **Free Running** | `H9/d9` | Large running clearance for high-speed or thermally expanding shafts |
-| **Close Running** | `H8/f7` | Accurate rotating shafts with grease/oil lubrication (general gearboxes) |
-| **Sliding Fit** | `H7/g6` | Minimal clearance; precision sliding/guiding (pistons, guide bushings, valves) |
-| **Locational Clearance** | `H7/h6` | Snug fit, assembled by hand without force; stationary locating rings, spigots |
-| **Transition (Light)** | `H7/js6` | Very small clearance or interference; easy assembly/disassembly with light tap (couplings, pulleys) |
-| **Transition (Medium)** | `H7/k6` | Accurate centering with light press/mallet (gears, bearing inner rings under light load) |
-| **Transition (Tight)** | `H7/m6`, `H7/n6` | Tight centering requiring light press; keyed hubs, heavy-duty gears |
-| **Interference (Press)** | `H7/p6` | Light press fit for ferrous parts; non-removable without press |
-| **Interference (Heavy)** | `H7/r6`, `H7/s6` | Heavy press/shrink fit transmitting torque without keys (bronze rims, heavy collars) |
+| Fit callout | Dimension tolerance type *Fit* / *Fit with tolerance*; deviations from `fit_lookup.py` | `Tolerance.SetToFits(...)` or `SetToDeviation(upper, lower)` in **cm** (µm / 10000) |
+| Threads | Cosmetic Thread on standard fasteners and tapped holes | Thread feature / Hole feature with thread; Hole/Thread Notes |
+| Sections | *Section View → Exclude / Don't cut* for shafts, fasteners, ribs, keys, pins | Component *Section Participation = None* |
+| Hatch | Metal pattern per C03 §5; adjacent parts opposite direction | Same rule; hatch layer from template |
+| GD&T | ISO symbol library; square datum frames | ISO / template GD&T style |
+| Weld symbols | ISO weld symbol style (solid + dashed reference line) | ISO weld symbol style |
+| Standard parts in assemblies | Toolbox by ISO designation, then check against STV D-group | Content Center by ISO designation, then check against STV D-group |
+| Centrelines | Template centreline style | Use template layer `Duong tam`; see INTEGRATION.md §7 item 4 |
 
-* **SolidWorks Annotation Rule:** For assembly drawings, show combined fit (e.g., `Ø40 H7/g6`). For part drawings, show the ISO tolerance class **plus** explicit numeric deviations in parentheses or stacked format (e.g., `Ø40 H7 (+0.025 / 0)`) using SolidWorks **Fit with tolerance** dimension style.
-
-### 3.4 General Tolerances (Dung sai chung — TCVN 2263-1:2007 & TCVN 2263-2:2007 / ISO 2768)
-Always add a mandatory general tolerance note above the title block when untoleranced dimensions exist:
-* **General CNC / Machining default:** `General tolerances: TCVN 2263-1-mK` (`ISO 2768-mK`).
-* **Fine precision machining:** `TCVN 2263-1-fH` (`ISO 2768-fH`).
-* **Sheet metal / coarse parts:** `TCVN 2263-1-cL` (`ISO 2768-cL`).
+If Content Center / Toolbox shows a value different from STV, report both to the user.
 
 ---
 
-## 4. GD&T & Surface Roughness (Dung sai hình học & Độ nhám)
+## 4. Corrections to the previous edition of this file (do not reintroduce)
 
-### 4.1 Geometric Tolerancing (TCVN 5906:2007 / ISO 1101 & TCVN 5907:2007 / ISO 5459)
-* Use SolidWorks **ISO** Geometric Tolerance frames (`Flatness`, `Perpendicularity`, `Parallelism`, `Concentricity`, `Circular/Total Runout`, `Position`).
-* **Datum Targets:** Uppercase letters (`A`, `B`, `C`) inside a square frame attached to a filled or open triangle per ISO 5459.
-* **Key Rule:** Never combine incompatible ASME-only modifiers unless explicitly requested; adhere to ISO Independency Principle (Envelope requirement `(E)` must be explicitly stated if needed).
+The earlier stand-alone version of this file contained values and codes that conflict with, or are not supported by, the verified STV sources:
 
-### 4.2 Surface Roughness (TCVN 5707:2007 / ISO 1302)
-* Primary parameter: `Ra` (in micrometers, $\mu\text{m}$), or `Rz` for very rough/very fine surfaces.
-* Typical machining mapping:
-  * `Ra 12.5 – 25`: Rough turning/milling, non-functional clearance faces.
-  * `Ra 6.3`: Semi-rough machined surfaces, bolt seating faces.
-  * `Ra 3.2`: Standard CNC machined faces, non-critical mating faces.
-  * `Ra 1.6`: Precision mating faces, static sealing surfaces, keyways.
-  * `Ra 0.8`: Bearing journals, oil seal seats, precision sliding fits (`H7/g6`).
-  * `Ra 0.4` or finer: Ground shafts, hydraulic cylinder bores.
-* Place the general roughness symbol in the **top-right corner** of the drawing, e.g., `Ra 6.3 (Ra 1.6, Ra 0.8)`.
-
----
-
-## 5. Welding Standards (Tiêu chuẩn mối hàn & Kết cấu hàn)
-
-### 5.1 Weld Symbols on Drawings (TCVN 12251:2018 / ISO 2553; legacy TCVN 3734:1989)
-* **SolidWorks Setting:** Use **ISO Weld Symbol** style (dual reference line: **solid line** + **dashed identification line**).
-  * Symbol placed on the **solid line** = Arrow side (phía mũi tên).
-  * Symbol placed on the **dashed line** = Other side (phía đối diện mũi tên).
-  * Symmetrical welds on both sides: omit the dashed line.
-* **Fillet Weld Sizing (Mối hàn góc):** Explicitly prefix dimension with **`a`** (design throat thickness, chiều cao tính toán) or **`z`** (leg length, cạnh mối hàn), e.g., `a5` or `z7`, where $a \approx 0.7 \times z$.
-* **Intermittent Welds:** Format as `n x l (e)` where `n` = number of weld elements, `l` = length of each element, `e` = distance between elements.
-* **Weld Tail Information:** Specify welding process number per **ISO 4063** (`111` = SMAW/Hàn que, `135` = MAG/CO2, `141` = TIG) and quality level per **TCVN 7472:2005 (ISO 5817)** (`B` = stringent, `C` = intermediate/default structural, `D` = moderate).
-* **Field / All-Around Flags:** Circle at bend = Weld all around; Flag at bend = Field/site weld.
-
-### 5.2 General Tolerances for Welded Constructions (TCVN 7296:2003 / ISO 13920)
-For weldment drawings, replace or supplement TCVN 2263 with a weldment tolerance note:
-* **Linear & Angular classes:** `A` (finest) to `D` (coarsest).
-* **Straightness, Flatness & Parallelism classes:** `E` (finest) to `H` (coarsest).
-* **Standard Industrial Default:** `Weldment general tolerances: TCVN 7296-BF` (equivalent to `ISO 13920-BF`) or `TCVN 7296-CG` for heavy structural frames.
+| Previous statement | Status per STV |
+| :--- | :--- |
+| Shaft keyway `N9` or `JS9` (light/sliding); hub `JS9` or `P9` | Incorrect pairing. STV A07: free (sliding hub) shaft H9 / hub D10; normal shaft N9 / hub JS9; tight shaft P9 / hub P9. |
+| Default dimension text 3.5 mm on A3/A4 | Not used. Text height follows the company template (Inventor template text style is 2.5 mm, S01 §0). |
+| Margins 20/10 mm and title block max 180 mm as mandatory | Company template governs. STV C01 documents TCVN 3821-83 (margins 20/5 mm, title block 185 × 55 mm) and ISO 5457 (20/10 mm) as alternatives. |
+| Tolerance shown as `Ø40 H7 (+0.025 / 0)` | Use comma decimals and the notation forms of A01 §6. |
+| General tolerance note `TCVN 2263-1-mK` | Code not in STV sources. STV A05 note form: `Dung sai chung theo ISO 2768-mK.` |
+| Roughness `Ra 0.8` for bearing journals as a fixed rule | Take bearing seat roughness from A06 §6 (depends on bearing class and diameter); general table B03 only when no fit-specific table exists. |
+| General roughness written as `Ra 6.3 (Ra 1.6, Ra 0.8)` | STV B03 (TCVN 5707) form: `6,3 (√)` in the upper-right corner; `Ra 6,3` form only if the company template follows ISO 1302:2002. Do not mix forms in one drawing set. |
+| `H7/k6` for bearing inner rings | Bearing rings have their own tolerance classes; specify only the shaft/housing class from A06. |
+| Thread representation `TCVN 5909:1995`; datums `TCVN 5907:2007` | STV C05 attributes thread representation to TCVN 5907:1995 (≈ ISO 6410-1). Datums: B01 (ISO 1101 / TCVN 5906:1995). |
+| Codes TCVN 7285:2003, 7286:2003, 7284-0:2003, 7583-1:2006, 8-20/24/30/40/50, 3821:2008, 3824:2008, 5906:2007, 5707:2007, 12251:2018, 3734:1989, 7472:2005, 7296:2003, 1916:1995, 2254, 7290, 2263 | Not listed in STV sources (STV cites older editions or ISO numbers). Cite the ISO number and flag for verification until added to STV. |
+| Weld quality levels (ISO 5817) and weldment general tolerances (ISO 13920) | Not covered by STV yet ("Chưa có"). Ask the user or the company rules. |
 
 ---
 
-## 6. Threads, Fasteners & Standard Machine Elements
+## 5. Pre-release Checklist
 
-* **Metric Threads (TCVN 2254 / TCVN 7290 / ISO 68-1 & ISO 261):**
-  * Coarse pitch: `M12` (pitch omitted). Fine pitch: `M12x1.25`.
-  * Thread tolerance (TCVN 1917:1993 / ISO 965-1): Default internal `6H`, external `6g` (e.g., `M12-6H`, `M12x1.25-6g`).
-  * Drawing representation (TCVN 5909:1995 / ISO 6410-1): Major diameter (external) / minor diameter (internal) drawn in **continuous wide** line; thread root drawn in **continuous narrow** line (approx. 3/4 circle in end view). Always use SolidWorks **Cosmetic Thread** rather than modeling helical geometry on standard fasteners.
-* **Fastener Property Classes (TCVN 1916:1995 / ISO 898-1):** Specify bolt strength class in BOM/notes (e.g., `Bulông M10x30 - Cấp bền 8.8`, `10.9`, or stainless `A2-70` / `A4-80`).
-* **Parallel Keys & Keyways (TCVN 2261:1977 / ISO 2491):** Standard shaft keyway width tolerance `N9` (normal) or `JS9` (light/sliding); hub keyway `JS9` or `P9`.
-
----
-
-## 7. Agent Execution & Verification Checklist
-
-Before finalizing any TCVN SolidWorks part or 2D drawing, verify:
-1. Document drafting standard is `ISO`, unit system is `MMGS`, and sheet projection is explicitly **First Angle**.
-2. Left margin is `20 mm`; no views overlap the title block, BOM, or technical notes.
-3. All mating bores/shafts use **Hole-Basis (`H`)** fits where practical and display numeric deviation values on detail drawings.
-4. Mandatory technical notes block above the title block includes:
-   * General tolerances (`TCVN 2263-1-mK` for machined parts, or `TCVN 7296-BF` for weldments).
-   * General surface roughness (top-right corner) and heat treatment / coating / deburring notes (`Vát mép sắc 0.5x45°` / `Break all sharp edges 0.5x45°`).
-5. Weld symbols use ISO dual reference lines with explicit `a` or `z` leg/throat prefixes and ISO 4063 / TCVN 7472 callouts where required.
-6. Any Vietnamese text in title blocks or notes renders cleanly with Unicode fonts (no missing glyphs).
+1. Run `standards/references/C_trinh-bay-ban-ve/C10_checklist-kiem-tra-ban-ve.md` (sections A–H for part drawings, plus I for assembly drawings). Any item marked "Không đạt" blocks export.
+2. Company template active (Inventor `TCVN` standard / SolidWorks company sheet format); first-angle projection; comma decimals.
+3. Every tolerance, fit, roughness, GD&T value, and standard part size traces to an STV file or script output.
+4. All ⚠️ and [KN] values used are listed to the user in the final report.
+5. Vietnamese text in title block, notes, and BOM renders without missing glyphs.

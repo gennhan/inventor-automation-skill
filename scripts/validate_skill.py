@@ -2,11 +2,12 @@
 
 Runs without launching Autodesk Inventor or requiring pywin32 COM runtime.
 Verifies:
-1. Required Phase 0 and Phase 1A files exist.
+1. Required skill files and the ``standards/SKILL.md`` STV submodule entry point exist.
 2. SKILL.md YAML frontmatter declares ``name: inventor-automation-skill`` and ``description:``.
 3. All Python files across ``scripts/``, ``mcp-server/``, and ``tests/`` parse cleanly via AST.
 4. All JSON configuration and DRC profile pack files parse cleanly.
-5. Zero CJK characters (``[\\u4e00-\\u9fff]``) appear anywhere in repository source/docs.
+5. Zero CJK characters (``[\\u4e00-\\u9fff]``) appear anywhere in this skill's own source/docs
+   (excluding the read-only ``standards/`` git submodule).
 """
 
 from __future__ import annotations
@@ -21,6 +22,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 REQUIRED_FILES = [
     "SKILL.md",
+    # STV Mechanical Standard git submodule (v1.1.0+)
+    "standards/SKILL.md",
     # Phase 0 core COM & diagnostics
     "scripts/inv_enums.py",
     "scripts/inv_connect.py",
@@ -87,7 +90,7 @@ REQUIRED_FILES = [
 ]
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
-_IGNORED_PARTS = {".venv", ".git", "__pycache__", ".pytest_cache", "node_modules"}
+_IGNORED_PARTS = {".venv", ".git", "__pycache__", ".pytest_cache", "node_modules", "standards"}
 
 
 def check_required_files(root: pathlib.Path = ROOT) -> None:
@@ -115,7 +118,7 @@ def check_python_syntax(root: pathlib.Path = ROOT) -> int:
         for relative in ("scripts", "mcp-server", "tests")
         if (root / relative).is_dir()
         for path in (root / relative).rglob("*.py")
-        if not _IGNORED_PARTS.intersection(path.parts)
+        if not _IGNORED_PARTS.intersection(path.relative_to(root).parts)
     )
     for path in targets:
         ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -129,7 +132,7 @@ def check_json_files(root: pathlib.Path = ROOT) -> int:
         for relative in ("profiles", ".agents", ".vscode")
         if (root / relative).is_dir()
         for path in (root / relative).rglob("*.json")
-        if not _IGNORED_PARTS.intersection(path.parts)
+        if not _IGNORED_PARTS.intersection(path.relative_to(root).parts)
     )
     for path in targets:
         json.loads(path.read_text(encoding="utf-8"))
@@ -137,7 +140,7 @@ def check_json_files(root: pathlib.Path = ROOT) -> int:
 
 
 def check_english_only(root: pathlib.Path = ROOT) -> int:
-    """Verify ZERO CJK characters appear in repo code, docs, profiles, or tests."""
+    """Verify ZERO CJK characters appear in this skill's code, docs, profiles, or tests."""
     checked = 0
     offenders: list[str] = []
     scan_paths: list[pathlib.Path] = []
@@ -147,7 +150,7 @@ def check_english_only(root: pathlib.Path = ROOT) -> int:
         base = root / relative
         if base.is_dir():
             for path in sorted(base.rglob("*")):
-                if path.is_file() and not _IGNORED_PARTS.intersection(path.parts):
+                if path.is_file() and not _IGNORED_PARTS.intersection(path.relative_to(root).parts):
                     if path.suffix.lower() in {".py", ".md", ".json", ".yaml", ".yml", ".txt"}:
                         scan_paths.append(path)
 

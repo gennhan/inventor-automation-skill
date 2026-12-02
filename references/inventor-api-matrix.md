@@ -73,10 +73,10 @@ Inventor installations store Metric templates under `app.FileOptions.TemplatesPa
 | `part` | `Standard (mm).ipt` | `Standard (DIN).ipt`, `Standard.ipt` |
 | `sheet_metal` | `Sheet Metal (mm).ipt` | `Sheet Metal (DIN).ipt`, `Sheet Metal.ipt` |
 | `assembly` | `Standard (mm).iam` | `Standard (DIN).iam`, `Standard.iam` |
-| `drawing_idw` | `ISO.idw` | `DIN.idw`, `ANSI (mm).idw`, `Standard.idw` |
-| `drawing_dwg` | `ISO.dwg` | `DIN.dwg`, `ANSI (mm).dwg`, `standard.dwg` |
+| `drawing_idw` | `TTCN-Arial - Inventor 2021.idw` (company template, standard `TCVN`) | `ISO.idw`, `DIN.idw`, `ANSI (mm).idw`, `Standard.idw` |
+| `drawing_dwg` | Company `.dwg` template (`INV_DRAWING_TEMPLATE`) | `ISO.dwg`, `DIN.dwg`, `ANSI (mm).dwg`, `standard.dwg` |
 
-For **TCVN / ISO** mechanical drawings (see `references/tcvn_mechanical.md`), prefer `ISO.idw` / `ISO.dwg` with First-Angle projection (`kFirstAngleProjection = 41729`) and MMGS units.
+For **TCVN / ISO** mechanical drawings (see `references/tcvn_mechanical.md`, `standards/SKILL.md`, and `references/company_template_vba_spec.md`), **use the company template first** (`TTCN-Arial - Inventor 2021.idw`, active standard `TCVN`, First-Angle projection `kFirstAngleProjection = 41729`, MMGS units; overridable via `INV_DRAWING_TEMPLATE`). Use stock `ISO.idw` / `ISO.dwg` **only as a fallback** when the company template cannot be found, and explicitly notify the user.
 
 ---
 

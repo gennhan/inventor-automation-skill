@@ -545,14 +545,15 @@ RULE_CATALOG = [
 ]
 
 # Harmonized ISO / TCVN standard references for engineering traceability (non-binding hints).
+# TCVN codes aligned with STV Mechanical Standard v1.1.0 (standards/SKILL.md) tieu_chuan frontmatter.
 RULE_CLAUSES = {
     "DRC-GEO-001": {"standard": "Mechanical Design Practice", "clause": "Minimum wall thickness guideline"},
     "DRC-HOLE-001": {"standard": "Mechanical Design Handbook", "clause": "Hole edge distance guideline"},
     "DRC-HOLE-002": {"standard": "Mechanical Design Handbook", "clause": "Hole spacing guideline"},
-    "DRC-HOLE-003": {"standard": "ISO 261 / ISO 965 (TCVN 2248)", "clause": "Thread engagement length"},
+    "DRC-HOLE-003": {"standard": "ISO 965 (TCVN 1917-93)", "clause": "Thread engagement length"},
     "DRC-HOLE-004": {"standard": "Geometric Validity", "clause": "Positive diameter"},
     "DRC-HOLE-005": {"standard": "Mechanical Design Practice", "clause": "Minimum hole-to-hole ligament thickness"},
-    "DRC-HOLE-006": {"standard": "ISO 261 / ISO 965 (TCVN 2248)", "clause": "Effective thread engagement length"},
+    "DRC-HOLE-006": {"standard": "ISO 965 (TCVN 1917-93)", "clause": "Effective thread engagement length"},
     "DRC-STD-001": {"standard": "ISO 53", "clause": "Pointed tooth tip"},
     "DRC-STD-002": {"standard": "ISO 53", "clause": "Minimum teeth / undercut"},
     "DRC-STD-003": {"standard": "ISO 2162 / DIN 2089", "clause": "Spring index range"},
@@ -560,11 +561,11 @@ RULE_CLAUSES = {
     "DRC-STD-005": {"standard": "ISO 606", "clause": "Roller chain sprocket minimum teeth"},
     "DRC-ASM-001": {"standard": "Assembly Design", "clause": "Zero interference"},
     "DRC-ASM-002": {"standard": "Assembly Design", "clause": "Full constraint"},
-    "DRC-DRW-001": {"standard": "ISO 129-1 (TCVN 5705)", "clause": "Required dimensions completeness"},
-    "DRC-DRW-002": {"standard": "ISO 286-1 (TCVN 2244)", "clause": "Fit and tolerance callouts"},
-    "DRC-REL-001": {"standard": "ISO 1101 / ISO 5459 (TCVN 5906)", "clause": "Datum feature references"},
-    "DRC-REL-002": {"standard": "ISO 129-1 (TCVN 5705)", "clause": "Hole table / callout completeness"},
-    "DRC-REL-003": {"standard": "ISO 7573 (TCVN 3821)", "clause": "BOM consistency with parts"},
+    "DRC-DRW-001": {"standard": "ISO 129-1 (TCVN 5705:1993)", "clause": "Required dimensions completeness"},
+    "DRC-DRW-002": {"standard": "ISO 286-1 (TCVN 2244:1999)", "clause": "Fit and tolerance callouts"},
+    "DRC-REL-001": {"standard": "ISO 1101 / ISO 5459 (TCVN 5906:1995)", "clause": "Datum feature references"},
+    "DRC-REL-002": {"standard": "ISO 129-1 (TCVN 5705:1993)", "clause": "Hole table / callout completeness"},
+    "DRC-REL-003": {"standard": "ISO 7573 (TCVN 3824:1983)", "clause": "BOM consistency with parts"},
     "DRC-CSK-001": {"standard": "ISO 273 / DIN 74", "clause": "Countersink/counterbore dimensions"},
     "DRC-CSK-002": {"standard": "ISO 4762 / ISO 10642", "clause": "Bolt head diameter accommodation"},
     "DRC-CSK-003": {"standard": "ISO 4762", "clause": "Counterbore depth vs head height"},
