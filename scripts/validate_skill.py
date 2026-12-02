@@ -72,6 +72,9 @@ REQUIRED_FILES = [
     "scripts/inv_tolerance_extract.py",
     "scripts/inv_drawing_package.py",
     "scripts/inv_drawing_review.py",
+    # Phase 3A Assembly & Sheet Metal parity modules
+    "scripts/inv_assembly.py",
+    "scripts/inv_sheet_metal.py",
     # Phase 1A MCP server & governance layer
     "mcp-server/discovery.py",
     "mcp-server/policy.py",
@@ -97,6 +100,7 @@ REQUIRED_FILES = [
     "tests/test_inv_phase1b2b.py",
     "tests/test_inv_phase2a_drawing.py",
     "tests/test_inv_phase2b_gdt_package_review.py",
+    "tests/test_inv_phase3a_assembly_sheetmetal.py",
 ]
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")

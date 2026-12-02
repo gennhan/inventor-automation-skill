@@ -61,6 +61,11 @@ _READ: frozenset[str] = frozenset(
         # Phase 2B read-only tolerance extraction & drawing review (write when persisting CSV/JSON/PNG)
         "inv_extract_tolerances",
         "inv_review_drawing",
+        # Phase 3A read-only assembly & sheet metal inspection tools
+        "inv_list_components",
+        "inv_inspect_constraints",
+        "inv_extract_assembly_bom",
+        "inv_inspect_sheet_metal",
         # Planned read-only Phase 1B / Phase 2 / Phase 3 tools
         "inv_measure_geometry",
         "inv_inspect_sketches",
@@ -122,14 +127,24 @@ _WRITE: frozenset[str] = frozenset(
         "inv_add_parts_list",
         "inv_add_balloons",
         "inv_build_drawing_package",
-        # Planned Phase 3 write tools
+        # Phase 3A Assembly & Sheet Metal parity tools
         "inv_open_document",
+        "inv_create_assembly",
+        "inv_add_component",
+        "inv_manage_component",
+        "inv_add_constraint",
+        "inv_create_sheet_metal",
+        "inv_configure_sheet_metal_rule",
+        "inv_add_sheet_metal_face",
+        "inv_add_sheet_metal_flange",
+        "inv_add_sheet_metal_cut",
+        "inv_generate_flat_pattern",
+        "inv_export_flat_pattern_dxf",
+        # Planned Phase 3B write tools
         "inv_export_active",
         "inv_review_active",
         "inv_generate_drawing",
         "inv_add_gdt_annotation",
-        "inv_add_component",
-        "inv_add_constraint",
         "inv_set_iproperties",
         "inv_export_bom",
     }
@@ -223,6 +238,22 @@ _NOTES: dict[str, str] = {
     "inv_add_balloons": "Places aligned TCVN assembly position balloons (STV C09 §5, mm -> cm) around a drawing view.",
     "inv_build_drawing_package": "Builds a multi-format TCVN release package (.idw, .pdf, optional .dxf/.dwg), formats Parts List, runs C10 review, and writes drawing_package_manifest.json.",
     "inv_review_drawing": "Runs 2D geometric/layout QA, STV C10 compliance audit, and PDF visual/text audit (writes *_drawing_review.json / PNGs when output_dir or report_path is set).",
+    "inv_open_document": "Opens an existing Autodesk Inventor document (.ipt/.iam/.idw/.dwg) in the attached Inventor session.",
+    "inv_create_assembly": "Creates a new Metric Autodesk Inventor AssemblyDocument (.iam) from Standard (mm).iam confirming MMGS units.",
+    "inv_add_component": "Inserts a .ipt or .iam component into the active assembly with a 4x4 transform (mm/deg -> cm/rad) inside a transaction.",
+    "inv_list_components": "Read-only listing of active assembly occurrences (grounded, suppressed, transforms in mm, bounding boxes, and tree depth).",
+    "inv_manage_component": "Grounds/ungrounds, suppresses/unsuppresses, replaces, transforms, or deletes a component occurrence in the active assembly (DESTRUCTIVE when action='delete').",
+    "inv_add_constraint": "Adds a native Mate, Flush, Insert, Concentric, Angle, Tangent, or Gear constraint using CreateGeometryProxy inside a transaction (mm -> cm, deg -> rad).",
+    "inv_inspect_constraints": "Read-only inspection of native AssemblyConstraints reporting health status, involved occurrences, and parameter values in mm/deg.",
+    "inv_extract_assembly_bom": "Read-only extraction of Structured or Parts-Only BOM from BOM.BOMViews (writes CSV inside CAD-Workspace\\Inventor when csv_output_path is set).",
+    "inv_create_sheet_metal": "Creates a new Metric Sheet Metal .ipt from Sheet Metal.ipt preset or converts the active .ipt via DocumentSubType GUID with optional initial rule.",
+    "inv_configure_sheet_metal_rule": "Configures Sheet Metal style/rule parameters (thickness, bend radius, K-factor, relief shape/width/depth) in MMGS mm inside a transaction.",
+    "inv_add_sheet_metal_face": "Creates a Sheet Metal Base Face (closed profile) or ContourFlange (open polyline) inside a transaction (mm -> cm).",
+    "inv_add_sheet_metal_flange": "Adds a Sheet Metal Flange, Hem, CornerSeam, CornerRound, CornerChamfer, or Fold feature inside a transaction (mm -> cm, deg -> rad).",
+    "inv_add_sheet_metal_cut": "Creates a normal Sheet Metal Cut feature across thickness, through-all, distance, or across bends inside a transaction (mm -> cm).",
+    "inv_generate_flat_pattern": "Generates/reads Sheet Metal FlatPattern extents and bend table (mm/deg) or executes Unfold/Refold bend features.",
+    "inv_export_flat_pattern_dxf": "Exports a Sheet Metal FlatPattern to DXF via DataIO.WriteDataToFile with ACAD version & layer controls strictly inside CAD-Workspace\\Inventor.",
+    "inv_inspect_sheet_metal": "Read-only Sheet Metal audit (subtype, active rule in mm, features, bodies, and flat pattern summary).",
     "inv_read_artifact": "Read-only bounded SHA-256 verified reader for opaque artifact handles strictly inside CAD-Workspace\\Inventor.",
     "inv_close_documents": "May close open Inventor documents; unsaved changes can be lost.",
     "inv_pack_and_go": "Copies assembly and referenced files into a destination folder and may overwrite targets.",
@@ -286,7 +317,14 @@ _ACTIVE_DOCUMENT_WRITES: frozenset[str] = frozenset(
         "inv_review_active",
         "inv_add_gdt_annotation",
         "inv_add_component",
+        "inv_manage_component",
         "inv_add_constraint",
+        "inv_configure_sheet_metal_rule",
+        "inv_add_sheet_metal_face",
+        "inv_add_sheet_metal_flange",
+        "inv_add_sheet_metal_cut",
+        "inv_generate_flat_pattern",
+        "inv_export_flat_pattern_dxf",
         "inv_set_iproperties",
         "inv_export_bom",
         "inv_pack_and_go",
@@ -357,6 +395,18 @@ def classify(tool_name: str, arguments: Any = None) -> tuple[Effect, str]:
         if (isinstance(out_dir, str) and out_dir.strip()) or (isinstance(rep_path, str) and rep_path.strip()):
             return Effect.WRITE, "Writes structured drawing review JSON (and optional PDF PNGs) inside CAD-Workspace\\Inventor."
         return Effect.READ, "In-memory 2D drawing QA, STV C10 compliance audit, and PDF inspection without writing files."
+
+    if tool_name == "inv_extract_assembly_bom":
+        csv_path = _extract_param(arguments, "csv_output_path")
+        if isinstance(csv_path, str) and csv_path.strip():
+            return Effect.WRITE, f"Writes assembly BOM CSV to '{csv_path.strip()}' inside CAD-Workspace\\Inventor."
+        return Effect.READ, "Read-only assembly BOM extraction from BOM.BOMViews."
+
+    if tool_name == "inv_manage_component":
+        action = str(_extract_param(arguments, "action") or "").strip().lower()
+        if action == "delete":
+            return Effect.DESTRUCTIVE, "Deletes a component occurrence from the active assembly (constraints referencing it may break)."
+        return Effect.WRITE, _NOTES[tool_name]
 
     effect = _EFFECTS.get(tool_name, Effect.UNKNOWN)
     if effect is Effect.UNKNOWN:

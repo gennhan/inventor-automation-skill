@@ -178,6 +178,51 @@ from inv_drawing_package import (  # noqa: E402
 from inv_drawing_review import (  # noqa: E402
     review_drawing,
 )
+from inv_assembly import (  # noqa: E402
+    add_angle_constraint,
+    add_component,
+    add_concentric_mate_by_cylinders,
+    add_flush_constraint,
+    add_gear_constraint,
+    add_insert_constraint,
+    add_mate_constraint,
+    add_tangent_constraint,
+    check_interference,
+    delete_component,
+    delete_constraint,
+    extract_assembly_bom,
+    get_active_assembly_document,
+    get_assembly_mass_and_bbox,
+    get_components,
+    inspect_constraints,
+    new_metric_assembly,
+    open_document as open_inventor_document,
+    replace_component,
+    set_component_grounded,
+    set_component_transform,
+    suppress_component,
+    unsuppress_component,
+)
+from inv_sheet_metal import (  # noqa: E402
+    add_contour_flange,
+    add_corner_chamfer,
+    add_corner_round,
+    add_corner_seam,
+    add_edge_flange,
+    add_fold,
+    add_hem,
+    add_sheet_metal_cut,
+    configure_sheet_metal_rule,
+    convert_to_sheet_metal,
+    create_base_face,
+    export_flat_pattern_dxf,
+    generate_flat_pattern,
+    get_sheet_metal_rule,
+    new_sheet_metal_part,
+    refold_bends,
+    sheet_metal_evidence,
+    unfold_bends,
+)
 
 
 def _resolve_workspace_output(candidate: str | Path) -> Path:
@@ -1438,16 +1483,18 @@ def inv_measure_distance(
 def inv_interference_check(
     occurrence_names: list[str] | None = None,
     include_volume: bool = True,
+    include_bounding_boxes: bool = True,
 ) -> dict[str, Any]:
     """Run assembly interference analysis on the active AssemblyDocument (.iam)."""
     try:
         app = connect_inventor(allow_launch=False)
         doc = _require_active_document(app)
-        result = inspect_interference(
+        result = check_interference(
+            app,
             doc,
-            app=app,
             occurrence_names=occurrence_names,
             include_volume=include_volume,
+            include_bounding_boxes=include_bounding_boxes,
         )
         ok = result.get("status") in {"pass", "warn"}
         return {"ok": ok, **result}
@@ -2976,6 +3023,747 @@ def inv_review_drawing(
 
 
 # ---------------------------------------------------------------------------
+# Phase 3A Assembly & Sheet Metal Parity Tool Implementations
+# ---------------------------------------------------------------------------
+
+
+def inv_open_document(
+    path: str,
+    open_visible: bool = True,
+    expect_assembly: bool = False,
+) -> dict[str, Any]:
+    """Open an existing Autodesk Inventor document (.ipt/.iam/.idw/.dwg)."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        _doc, meta = open_inventor_document(
+            app,
+            path,
+            open_visible=open_visible,
+            expect_assembly=expect_assembly,
+        )
+        return meta
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_create_assembly(
+    template_path: str | None = None,
+    create_visible: bool = True,
+) -> dict[str, Any]:
+    """Create a new Metric Autodesk Inventor AssemblyDocument (.iam) confirming MMGS units."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        _doc, meta = new_metric_assembly(
+            app,
+            template_path=template_path,
+            create_visible=create_visible,
+        )
+        return meta
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_add_component(
+    path: str,
+    x_mm: float = 0.0,
+    y_mm: float = 0.0,
+    z_mm: float = 0.0,
+    rx_deg: float = 0.0,
+    ry_deg: float = 0.0,
+    rz_deg: float = 0.0,
+    grounded: bool | None = None,
+    name: str | None = None,
+    fit_view: bool = False,
+) -> dict[str, Any]:
+    """Insert a .ipt or .iam component into the active assembly with a 4x4 transform (mm/deg -> cm/rad)."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        asm_doc, _comp_def = get_active_assembly_document(app)
+        _occ, result = add_component(
+            app,
+            asm_doc,
+            path,
+            x_mm=x_mm,
+            y_mm=y_mm,
+            z_mm=z_mm,
+            rx_deg=rx_deg,
+            ry_deg=ry_deg,
+            rz_deg=rz_deg,
+            grounded=grounded,
+            name=name,
+            fit_view=fit_view,
+        )
+        return result
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_list_components(
+    top_level_only: bool = True,
+    include_suppressed: bool = True,
+    include_mass_summary: bool = False,
+) -> dict[str, Any]:
+    """List occurrences and tree metadata of the active AssemblyDocument (.iam) in MMGS."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        asm_doc, _comp_def = get_active_assembly_document(app)
+        components = get_components(
+            asm_doc,
+            top_level_only=top_level_only,
+            include_suppressed=include_suppressed,
+        )
+        payload: dict[str, Any] = {
+            "ok": True,
+            "document": str(getattr(asm_doc, "DisplayName", "") or ""),
+            "top_level_only": bool(top_level_only),
+            "component_count": len(components),
+            "components": components,
+        }
+        if include_mass_summary:
+            payload["mass_and_bbox"] = get_assembly_mass_and_bbox(asm_doc)
+        return payload
+    except Exception as exc:
+        return {"ok": False, "status": "blocked", **classify_session_error(exc)}
+
+
+def inv_manage_component(
+    component_keyword: str,
+    action: str = "ground",
+    new_part_path: str | None = None,
+    replace_all: bool = False,
+    skip_document_save: bool = True,
+    x_mm: float = 0.0,
+    y_mm: float = 0.0,
+    z_mm: float = 0.0,
+    rx_deg: float = 0.0,
+    ry_deg: float = 0.0,
+    rz_deg: float = 0.0,
+    ignore_constraints: bool = False,
+) -> dict[str, Any]:
+    """Ground/unground, suppress/unsuppress, replace, transform, or delete an assembly component."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        asm_doc, _comp_def = get_active_assembly_document(app)
+        act = str(action or "ground").strip().lower()
+        if act in {"ground", "fix"}:
+            return set_component_grounded(app, asm_doc, component_keyword, grounded=True)
+        if act in {"unground", "float"}:
+            return set_component_grounded(app, asm_doc, component_keyword, grounded=False)
+        if act == "suppress":
+            return suppress_component(
+                app, asm_doc, component_keyword, skip_document_save=skip_document_save
+            )
+        if act == "unsuppress":
+            return unsuppress_component(app, asm_doc, component_keyword)
+        if act == "replace":
+            if not new_part_path or not str(new_part_path).strip():
+                raise ValueError("action='replace' requires new_part_path.")
+            return replace_component(
+                app, asm_doc, component_keyword, new_part_path, replace_all=replace_all
+            )
+        if act == "transform":
+            return set_component_transform(
+                app,
+                asm_doc,
+                component_keyword,
+                x_mm=x_mm,
+                y_mm=y_mm,
+                z_mm=z_mm,
+                rx_deg=rx_deg,
+                ry_deg=ry_deg,
+                rz_deg=rz_deg,
+                ignore_constraints=ignore_constraints,
+            )
+        if act == "delete":
+            return delete_component(app, asm_doc, component_keyword)
+        raise ValueError(
+            f"Unsupported component action '{action}'. Expected: ground, unground, suppress, "
+            "unsuppress, replace, transform, delete."
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_add_constraint(
+    constraint_type: str,
+    component_a: str | None = None,
+    entity_a: Any = None,
+    component_b: str | None = None,
+    entity_b: Any = None,
+    offset_mm: float = 0.0,
+    distance_mm: float | None = None,
+    angle_deg: float = 0.0,
+    axes_opposed: bool = True,
+    lock_rotation: bool = False,
+    inside_tangency: bool = False,
+    inferred_a: str = "none",
+    inferred_b: str = "none",
+    solution_type: str | None = None,
+    reference_vector_component: str | None = None,
+    reference_vector_entity: Any = None,
+    radius_a_min_mm: float = 0.0,
+    radius_a_max_mm: float | None = None,
+    radius_b_min_mm: float = 0.0,
+    radius_b_max_mm: float | None = None,
+    ratio: float = 1.0,
+    forward_direction: bool = True,
+    name: str | None = None,
+) -> dict[str, Any]:
+    """Add a native assembly constraint (mate, flush, insert, concentric, angle, tangent, gear)."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        asm_doc, _comp_def = get_active_assembly_document(app)
+        ctype = str(constraint_type or "").strip().lower()
+        eff_offset = float(distance_mm) if distance_mm is not None else float(offset_mm)
+
+        if ctype in {"mate", "coincident", "distance"}:
+            _con, res = add_mate_constraint(
+                app,
+                asm_doc,
+                component_a,
+                entity_a if entity_a is not None else "XY",
+                component_b,
+                entity_b if entity_b is not None else "XY",
+                offset_mm=eff_offset,
+                inferred_a=inferred_a,
+                inferred_b=inferred_b,
+                solution_type=solution_type,
+                name=name,
+            )
+            return res
+        if ctype == "flush":
+            _con, res = add_flush_constraint(
+                app,
+                asm_doc,
+                component_a,
+                entity_a if entity_a is not None else "XY",
+                component_b,
+                entity_b if entity_b is not None else "XY",
+                offset_mm=eff_offset,
+                name=name,
+            )
+            return res
+        if ctype == "insert":
+            _con, res = add_insert_constraint(
+                app,
+                asm_doc,
+                component_a,
+                entity_a,
+                component_b,
+                entity_b,
+                distance_mm=eff_offset,
+                axes_opposed=axes_opposed,
+                lock_rotation=lock_rotation,
+                name=name,
+            )
+            return res
+        if ctype == "concentric":
+            if entity_a is None and entity_b is None:
+                if not component_a or not component_b:
+                    raise ValueError("concentric constraint by cylinders requires component_a and component_b.")
+                _con, res = add_concentric_mate_by_cylinders(
+                    app,
+                    asm_doc,
+                    component_a,
+                    component_b,
+                    radius_a_min_mm=radius_a_min_mm,
+                    radius_a_max_mm=radius_a_max_mm,
+                    radius_b_min_mm=radius_b_min_mm,
+                    radius_b_max_mm=radius_b_max_mm,
+                    offset_mm=eff_offset,
+                    solution_type=solution_type or "undirected",
+                    name=name,
+                )
+                return res
+            _con, res = add_mate_constraint(
+                app,
+                asm_doc,
+                component_a,
+                entity_a,
+                component_b,
+                entity_b,
+                offset_mm=eff_offset,
+                inferred_a="line",
+                inferred_b="line",
+                solution_type=solution_type or "undirected",
+                name=name,
+            )
+            return res
+        if ctype == "angle":
+            _con, res = add_angle_constraint(
+                app,
+                asm_doc,
+                component_a,
+                entity_a,
+                component_b,
+                entity_b,
+                angle_deg=angle_deg,
+                solution_type=solution_type or "directed",
+                reference_vector_component=reference_vector_component,
+                reference_vector_entity=reference_vector_entity,
+                name=name,
+            )
+            return res
+        if ctype == "tangent":
+            _con, res = add_tangent_constraint(
+                app,
+                asm_doc,
+                component_a,
+                entity_a,
+                component_b,
+                entity_b,
+                inside_tangency=inside_tangency,
+                offset_mm=eff_offset,
+                name=name,
+            )
+            return res
+        if ctype in {"gear", "rotate_rotate"}:
+            if not component_a or not component_b:
+                raise ValueError("gear constraint requires component_a and component_b.")
+            _con, res = add_gear_constraint(
+                app,
+                asm_doc,
+                component_a,
+                entity_a if entity_a is not None else {"kind": "cylinder", "min_radius_mm": radius_a_min_mm, "max_radius_mm": radius_a_max_mm},
+                component_b,
+                entity_b if entity_b is not None else {"kind": "cylinder", "min_radius_mm": radius_b_min_mm, "max_radius_mm": radius_b_max_mm},
+                ratio=ratio,
+                forward_direction=forward_direction,
+                name=name,
+            )
+            return res
+        raise ValueError(
+            f"Unsupported constraint_type '{constraint_type}'. Expected: mate, coincident, distance, "
+            "flush, insert, concentric, angle, tangent, gear."
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_inspect_constraints() -> dict[str, Any]:
+    """Read-only inspection of all AssemblyConstraints on the active AssemblyDocument (.iam)."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        asm_doc, _comp_def = get_active_assembly_document(app)
+        return inspect_constraints(asm_doc)
+    except Exception as exc:
+        return {"ok": False, "status": "blocked", **classify_session_error(exc)}
+
+
+def inv_extract_assembly_bom(
+    view_type: str = "structured",
+    first_level_only: bool = False,
+    include_mass: bool = True,
+    csv_output_path: str | None = None,
+    overwrite: bool = False,
+) -> dict[str, Any]:
+    """Extract Structured or Parts-Only BOM from BOM.BOMViews with optional workspace CSV export."""
+    ws_root = default_workspace_root()
+    try:
+        app = connect_inventor(allow_launch=False)
+        asm_doc, _comp_def = get_active_assembly_document(app)
+        return extract_assembly_bom(
+            asm_doc,
+            view_type=view_type,
+            first_level_only=first_level_only,
+            include_mass=include_mass,
+            csv_output_path=csv_output_path,
+            overwrite=overwrite,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_create_sheet_metal(
+    convert_active: bool = False,
+    template_path: str | None = None,
+    thickness_mm: float | None = None,
+    bend_radius_mm: float | None = None,
+    k_factor: float | None = None,
+    bend_relief_shape: str | None = None,
+    create_visible: bool = True,
+) -> dict[str, Any]:
+    """Create a new Metric Sheet Metal .ipt from Sheet Metal.ipt preset or convert the active part."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        if convert_active:
+            res = convert_to_sheet_metal(app)
+            if res.get("ok") and any(
+                v is not None for v in (thickness_mm, bend_radius_mm, k_factor, bend_relief_shape)
+            ):
+                rule_res = configure_sheet_metal_rule(
+                    app,
+                    thickness_mm=thickness_mm,
+                    bend_radius_mm=bend_radius_mm,
+                    k_factor=k_factor,
+                    bend_relief_shape=bend_relief_shape,
+                )
+                res["rule"] = rule_res.get("rule")
+            return res
+        _doc, meta = new_sheet_metal_part(
+            app,
+            template_path=template_path,
+            thickness_mm=thickness_mm,
+            bend_radius_mm=bend_radius_mm,
+            k_factor=k_factor,
+            bend_relief_shape=bend_relief_shape,
+            create_visible=create_visible,
+        )
+        return meta
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_configure_sheet_metal_rule(
+    thickness_mm: float | None = None,
+    bend_radius_mm: float | None = None,
+    k_factor: float | None = None,
+    bend_relief_shape: str | None = None,
+    bend_relief_width_mm: float | None = None,
+    bend_relief_depth_mm: float | None = None,
+    minimum_remnant_mm: float | None = None,
+    gap_size_mm: float | None = None,
+    corner_relief_shape: str | None = None,
+    corner_relief_size_mm: float | None = None,
+    style_name: str | None = None,
+    copy_to_new_style: bool = False,
+) -> dict[str, Any]:
+    """Configure Sheet Metal rule parameters (thickness, bend radius, K-factor, relief) in MMGS mm."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        return configure_sheet_metal_rule(
+            app,
+            thickness_mm=thickness_mm,
+            bend_radius_mm=bend_radius_mm,
+            k_factor=k_factor,
+            bend_relief_shape=bend_relief_shape,
+            bend_relief_width_mm=bend_relief_width_mm,
+            bend_relief_depth_mm=bend_relief_depth_mm,
+            minimum_remnant_mm=minimum_remnant_mm,
+            gap_size_mm=gap_size_mm,
+            corner_relief_shape=corner_relief_shape,
+            corner_relief_size_mm=corner_relief_size_mm,
+            style_name=style_name,
+            copy_to_new_style=copy_to_new_style,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_add_sheet_metal_face(
+    mode: str = "face",
+    sketch_name: str | None = None,
+    plane: str = "XY",
+    shape: str = "rectangle",
+    width_mm: float | None = None,
+    height_mm: float | None = None,
+    center_x_mm: float = 0.0,
+    center_y_mm: float = 0.0,
+    radius_mm: float | None = None,
+    sides: int = 6,
+    points_mm: list[list[float]] | None = None,
+    distance_mm: float = 50.0,
+    thickness_mm: float | None = None,
+    bend_radius_mm: float | None = None,
+    k_factor: float | None = None,
+    direction: str = "positive",
+    edge_spec: dict[str, Any] | list[dict[str, Any]] | None = None,
+    feature_name: str | None = None,
+) -> dict[str, Any]:
+    """Create a Sheet Metal Base Face (closed profile) or ContourFlange (open polyline)."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        mkey = str(mode or "face").strip().lower()
+        if mkey in {"face", "base_face", "base_flange"}:
+            _feat, res = create_base_face(
+                app,
+                sketch_name=sketch_name,
+                plane=plane,
+                shape=shape,
+                width_mm=width_mm,
+                height_mm=height_mm,
+                center_x_mm=center_x_mm,
+                center_y_mm=center_y_mm,
+                radius_mm=radius_mm,
+                sides=sides,
+                points_mm=points_mm,
+                thickness_mm=thickness_mm,
+                bend_radius_mm=bend_radius_mm,
+                k_factor=k_factor,
+                direction=direction,
+                feature_name=feature_name,
+            )
+            return res
+        if mkey in {"contour_flange", "contour"}:
+            _feat, res = add_contour_flange(
+                app,
+                sketch_name=sketch_name,
+                plane=plane,
+                points_mm=points_mm,
+                distance_mm=distance_mm,
+                direction=direction,
+                bend_radius_mm=bend_radius_mm,
+                edge_spec=edge_spec,
+                thickness_mm=thickness_mm,
+                k_factor=k_factor,
+                feature_name=feature_name,
+            )
+            return res
+        raise ValueError(f"Unsupported mode '{mode}'. Expected 'face' or 'contour_flange'.")
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_add_sheet_metal_flange(
+    feature_kind: str = "flange",
+    edge_spec: dict[str, Any] | list[dict[str, Any]] | None = None,
+    distance_mm: float = 20.0,
+    angle_deg: float = 90.0,
+    bend_position: str = "inside_bend_face",
+    height_datum: str = "outer",
+    direction: str = "positive",
+    bend_radius_mm: float | None = None,
+    width_type: str = "edge",
+    width_mm: float | None = None,
+    auto_miter: bool = True,
+    hem_type: str = "single",
+    gap_mm: float = 0.5,
+    length_mm: float = 6.0,
+    radius_mm: float = 2.0,
+    on_edge_side: bool = True,
+    corner_type: str = "no_overlap",
+    ripped_corner: bool = False,
+    percent_overlap: float = 0.0,
+    sketch_name: str | None = None,
+    line_index: int = 1,
+    bend_location: str = "centerline",
+    positive_direction: bool = True,
+    positive_side: bool = True,
+    feature_name: str | None = None,
+) -> dict[str, Any]:
+    """Add a Sheet Metal Flange, Hem, CornerSeam, CornerRound, CornerChamfer, or Fold feature."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        kind = str(feature_kind or "flange").strip().lower()
+        if kind in {"flange", "edge_flange"}:
+            _feat, res = add_edge_flange(
+                app,
+                edge_spec=edge_spec,
+                distance_mm=distance_mm,
+                angle_deg=angle_deg,
+                bend_position=bend_position,
+                height_datum=height_datum,
+                direction=direction,
+                bend_radius_mm=bend_radius_mm,
+                width_type=width_type,
+                width_mm=width_mm,
+                auto_miter=auto_miter,
+                feature_name=feature_name,
+            )
+            return res
+        if kind == "hem":
+            _feat, res = add_hem(
+                app,
+                edge_spec=edge_spec,
+                hem_type=hem_type,
+                gap_mm=gap_mm,
+                length_mm=length_mm,
+                radius_mm=radius_mm,
+                angle_deg=angle_deg,
+                on_edge_side=on_edge_side,
+                feature_name=feature_name,
+            )
+            return res
+        if kind == "corner_round":
+            _feat, res = add_corner_round(
+                app,
+                edge_spec=edge_spec,
+                radius_mm=radius_mm,
+                feature_name=feature_name,
+            )
+            return res
+        if kind == "corner_chamfer":
+            _feat, res = add_corner_chamfer(
+                app,
+                edge_spec=edge_spec,
+                distance_mm=distance_mm,
+                feature_name=feature_name,
+            )
+            return res
+        if kind == "corner_seam":
+            _feat, res = add_corner_seam(
+                app,
+                edge_spec=edge_spec,
+                gap_width_mm=gap_mm,
+                corner_type=corner_type,
+                ripped_corner=ripped_corner,
+                percent_overlap=percent_overlap,
+                feature_name=feature_name,
+            )
+            return res
+        if kind == "fold":
+            if not sketch_name:
+                raise ValueError("feature_kind='fold' requires sketch_name containing the bend line.")
+            _feat, res = add_fold(
+                app,
+                sketch_name=sketch_name,
+                line_index=line_index,
+                angle_deg=angle_deg,
+                bend_location=bend_location,
+                bend_radius_mm=bend_radius_mm,
+                positive_direction=positive_direction,
+                positive_side=positive_side,
+                feature_name=feature_name,
+            )
+            return res
+        raise ValueError(
+            f"Unsupported feature_kind '{feature_kind}'. Expected: flange, hem, corner_round, "
+            "corner_chamfer, corner_seam, fold."
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_add_sheet_metal_cut(
+    sketch_name: str | None = None,
+    plane: str = "XY",
+    face_spec: dict[str, Any] | None = None,
+    shape: str = "rectangle",
+    center_x_mm: float = 0.0,
+    center_y_mm: float = 0.0,
+    width_mm: float | None = None,
+    height_mm: float | None = None,
+    radius_mm: float | None = None,
+    slot_end_x_mm: float | None = None,
+    slot_end_y_mm: float | None = None,
+    sides: int = 6,
+    points_mm: list[list[float]] | None = None,
+    extent_type: str = "thickness",
+    distance_mm: float | None = None,
+    direction: str = "negative",
+    cut_across_bends: bool = False,
+    cut_normal_to_flat: bool = True,
+    feature_name: str | None = None,
+) -> dict[str, Any]:
+    """Create a normal Sheet Metal Cut feature across thickness, through-all, distance, or bends."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        _feat, res = add_sheet_metal_cut(
+            app,
+            sketch_name=sketch_name,
+            plane=plane,
+            face_spec=face_spec,
+            shape=shape,
+            center_x_mm=center_x_mm,
+            center_y_mm=center_y_mm,
+            width_mm=width_mm,
+            height_mm=height_mm,
+            radius_mm=radius_mm,
+            slot_end_x_mm=slot_end_x_mm,
+            slot_end_y_mm=slot_end_y_mm,
+            sides=sides,
+            points_mm=points_mm,
+            extent_type=extent_type,
+            distance_mm=distance_mm,
+            direction=direction,
+            cut_across_bends=cut_across_bends,
+            cut_normal_to_flat=cut_normal_to_flat,
+            feature_name=feature_name,
+        )
+        return res
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_generate_flat_pattern(
+    mode: str = "flat_pattern",
+    base_face_spec: dict[str, Any] | None = None,
+    exit_flat_pattern_edit: bool = True,
+    feature_name: str | None = None,
+) -> dict[str, Any]:
+    """Generate/read Sheet Metal FlatPattern extents & bend table, or add Unfold/Refold feature."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        mkey = str(mode or "flat_pattern").strip().lower()
+        if mkey in {"flat_pattern", "flat"}:
+            return generate_flat_pattern(
+                app,
+                base_face_spec=base_face_spec,
+                exit_flat_pattern_edit=exit_flat_pattern_edit,
+            )
+        if mkey == "unfold":
+            _feat, res = unfold_bends(
+                app,
+                stationary_face_spec=base_face_spec,
+                feature_name=feature_name,
+            )
+            return res
+        if mkey == "refold":
+            _feat, res = refold_bends(
+                app,
+                stationary_face_spec=base_face_spec,
+                feature_name=feature_name,
+            )
+            return res
+        raise ValueError(f"Unsupported mode '{mode}'. Expected: flat_pattern, unfold, refold.")
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_export_flat_pattern_dxf(
+    output_path: str,
+    acad_version: str = "2018",
+    include_bend_lines: bool = True,
+    include_tangent_lines: bool = True,
+    include_sketches: bool = False,
+    merge_profiles_into_polyline: bool = True,
+    simplify_splines: bool = True,
+    spline_tolerance_mm: float = 0.01,
+    outer_profile_layer: str = "IV_OUTER_PROFILE",
+    interior_profiles_layer: str = "IV_INTERIOR_PROFILES",
+    bend_up_layer: str = "IV_BEND",
+    bend_down_layer: str = "IV_BEND_DOWN",
+    exit_flat_pattern_edit: bool = True,
+    overwrite: bool = True,
+) -> dict[str, Any]:
+    """Export active Sheet Metal FlatPattern to DXF via DataIO strictly inside CAD-Workspace\\Inventor."""
+    ws_root = default_workspace_root()
+    try:
+        app = connect_inventor(allow_launch=False)
+        return export_flat_pattern_dxf(
+            app,
+            output_path=output_path,
+            acad_version=acad_version,
+            include_bend_lines=include_bend_lines,
+            include_tangent_lines=include_tangent_lines,
+            include_sketches=include_sketches,
+            merge_profiles_into_polyline=merge_profiles_into_polyline,
+            simplify_splines=simplify_splines,
+            spline_tolerance_mm=spline_tolerance_mm,
+            outer_profile_layer=outer_profile_layer,
+            interior_profiles_layer=interior_profiles_layer,
+            bend_up_layer=bend_up_layer,
+            bend_down_layer=bend_down_layer,
+            exit_flat_pattern_edit=exit_flat_pattern_edit,
+            overwrite=overwrite,
+            workspace_root=ws_root,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "fail", **classify_session_error(exc)}
+
+
+def inv_inspect_sheet_metal() -> dict[str, Any]:
+    """Read-only Sheet Metal audit (subtype, active rule in mm, features, bodies, flat pattern)."""
+    try:
+        app = connect_inventor(allow_launch=False)
+        part_doc, _comp_def = get_active_part_document(app)
+        return sheet_metal_evidence(part_doc)
+    except Exception as exc:
+        return {"ok": False, "status": "blocked", **classify_session_error(exc)}
+
+
+# ---------------------------------------------------------------------------
 # Registry Construction
 # ---------------------------------------------------------------------------
 
@@ -4260,6 +5048,7 @@ def build_registry() -> ToolRegistry:
                 "properties": {
                     "occurrence_names": {"type": ["array", "null"], "items": {"type": "string"}},
                     "include_volume": {"type": "boolean", "default": True},
+                    "include_bounding_boxes": {"type": "boolean", "default": True},
                 },
                 "additionalProperties": False,
             },
@@ -5723,6 +6512,528 @@ def build_registry() -> ToolRegistry:
             min_major=25,
             effect="read",
             handler=inv_review_drawing,
+        )
+    )
+
+    # Phase 3A Assembly & Sheet Metal Parity Tools
+    reg.register(
+        ToolEntry(
+            name="inv_open_document",
+            category="assembly",
+            summary="Open an existing Autodesk Inventor document (.ipt/.iam/.idw/.dwg) by path.",
+            description=(
+                "Opens an existing Autodesk Inventor document via Documents.Open inside silent_operation(app). "
+                "1:1 parity with solidworks_open_document."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["path"],
+                "properties": {
+                    "path": {"type": "string", "minLength": 1},
+                    "open_visible": {"type": "boolean", "default": True},
+                    "expect_assembly": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("open", "document", "assembly", "part", "drawing", "iam", "ipt"),
+            min_major=25,
+            effect="write",
+            handler=inv_open_document,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_create_assembly",
+            category="assembly",
+            summary="Create a new Metric Autodesk Inventor AssemblyDocument (.iam) confirming MMGS units.",
+            description=(
+                "Resolves Standard (mm).iam / Standard.iam via resolve_metric_templates(app), opens a new "
+                "AssemblyDocument inside silent_operation(app), and confirms MMGS display units."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "template_path": {"type": ["string", "null"]},
+                    "create_visible": {"type": "boolean", "default": True},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("create", "new", "assembly", "iam", "metric", "mmgs"),
+            min_major=25,
+            effect="write",
+            handler=inv_create_assembly,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_add_component",
+            category="assembly",
+            summary="Insert a .ipt or .iam component into the active assembly with 4x4 transform (mm/deg -> cm/rad).",
+            description=(
+                "Inserts an existing part or subassembly into the active AssemblyDocument via "
+                "ComponentOccurrences.Add using a 4x4 Matrix converted from external mm/deg to internal cm/rad, "
+                "with optional Grounded state and custom occurrence name."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["path"],
+                "properties": {
+                    "path": {"type": "string", "minLength": 1},
+                    "x_mm": {"type": "number", "default": 0.0},
+                    "y_mm": {"type": "number", "default": 0.0},
+                    "z_mm": {"type": "number", "default": 0.0},
+                    "rx_deg": {"type": "number", "default": 0.0},
+                    "ry_deg": {"type": "number", "default": 0.0},
+                    "rz_deg": {"type": "number", "default": 0.0},
+                    "grounded": {"type": ["boolean", "null"]},
+                    "name": {"type": ["string", "null"]},
+                    "fit_view": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("assembly", "component", "occurrence", "insert", "add", "place", "matrix", "transform"),
+            min_major=25,
+            effect="write",
+            handler=inv_add_component,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_list_components",
+            category="assembly",
+            summary="Read-only listing of occurrences, transforms (mm), bounding boxes, and tree depth in the active assembly.",
+            description=(
+                "Traverses ComponentOccurrences strictly 1-based, reporting occurrence name, file path, "
+                "grounded/suppressed/visible flags, BOMStructure, translation in mm, bounding box in mm, "
+                "and optional assembly mass properties summary."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "top_level_only": {"type": "boolean", "default": True},
+                    "include_suppressed": {"type": "boolean", "default": True},
+                    "include_mass_summary": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("assembly", "components", "occurrences", "tree", "list", "inspect"),
+            min_major=25,
+            effect="read",
+            handler=inv_list_components,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_manage_component",
+            category="assembly",
+            summary="Ground/unground, suppress/unsuppress, replace, transform, or delete an assembly occurrence.",
+            description=(
+                "Performs occurrence lifecycle operations on a matched ComponentOccurrence inside a transaction "
+                "with Update2(True) verification. action='delete' classifies as DESTRUCTIVE in policy.py."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["component_keyword", "action"],
+                "properties": {
+                    "component_keyword": {"type": "string", "minLength": 1},
+                    "action": {
+                        "type": "string",
+                        "enum": ["ground", "unground", "fix", "float", "suppress", "unsuppress", "replace", "transform", "delete"],
+                    },
+                    "new_part_path": {"type": ["string", "null"]},
+                    "replace_all": {"type": "boolean", "default": False},
+                    "skip_document_save": {"type": "boolean", "default": True},
+                    "x_mm": {"type": "number", "default": 0.0},
+                    "y_mm": {"type": "number", "default": 0.0},
+                    "z_mm": {"type": "number", "default": 0.0},
+                    "rx_deg": {"type": "number", "default": 0.0},
+                    "ry_deg": {"type": "number", "default": 0.0},
+                    "rz_deg": {"type": "number", "default": 0.0},
+                    "ignore_constraints": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("assembly", "component", "ground", "unground", "fix", "float", "suppress", "replace", "delete", "transform"),
+            min_major=25,
+            effect="write",
+            handler=inv_manage_component,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_add_constraint",
+            category="assembly",
+            summary="Add a native assembly constraint (mate, flush, insert, concentric, angle, tangent, gear) via proxy geometry.",
+            description=(
+                "Resolves deterministic WorkPlane/WorkAxis/Face/Cylinder/Edge proxies via CreateGeometryProxy "
+                "and adds Mate, Flush, Insert (with optional LockRotation), Concentric, Angle, Tangent, or "
+                "RotateRotate (gear) constraints converting external mm -> cm and deg -> rad."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["constraint_type"],
+                "properties": {
+                    "constraint_type": {
+                        "type": "string",
+                        "enum": ["mate", "coincident", "distance", "flush", "insert", "concentric", "angle", "tangent", "gear", "rotate_rotate"],
+                    },
+                    "component_a": {"type": ["string", "null"]},
+                    "entity_a": {"description": "Plane/axis string name or structured entity_ref dict ({kind: work_plane|work_axis|face|cylinder|edge, ...})."},
+                    "component_b": {"type": ["string", "null"]},
+                    "entity_b": {"description": "Plane/axis string name or structured entity_ref dict ({kind: work_plane|work_axis|face|cylinder|edge, ...})."},
+                    "offset_mm": {"type": "number", "default": 0.0},
+                    "distance_mm": {"type": ["number", "null"]},
+                    "angle_deg": {"type": "number", "default": 0.0},
+                    "axes_opposed": {"type": "boolean", "default": True},
+                    "lock_rotation": {"type": "boolean", "default": False},
+                    "inside_tangency": {"type": "boolean", "default": False},
+                    "inferred_a": {"type": "string", "default": "none", "enum": ["none", "line", "point"]},
+                    "inferred_b": {"type": "string", "default": "none", "enum": ["none", "line", "point"]},
+                    "solution_type": {"type": ["string", "null"]},
+                    "reference_vector_component": {"type": ["string", "null"]},
+                    "reference_vector_entity": {},
+                    "radius_a_min_mm": {"type": "number", "default": 0.0, "minimum": 0.0},
+                    "radius_a_max_mm": {"type": ["number", "null"], "minimum": 0.0},
+                    "radius_b_min_mm": {"type": "number", "default": 0.0, "minimum": 0.0},
+                    "radius_b_max_mm": {"type": ["number", "null"], "minimum": 0.0},
+                    "ratio": {"type": "number", "default": 1.0},
+                    "forward_direction": {"type": "boolean", "default": True},
+                    "name": {"type": ["string", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("assembly", "constraint", "mate", "flush", "insert", "concentric", "angle", "tangent", "gear", "proxy"),
+            min_major=25,
+            effect="write",
+            handler=inv_add_constraint,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_inspect_constraints",
+            category="assembly",
+            summary="Read-only inspection of native AssemblyConstraints with health status and MMGS parameter values.",
+            description=(
+                "Lists all constraints in AssemblyComponentDefinition.Constraints reporting name, constraint type, "
+                "health status, suppression, occurrences, and offsets/distances (mm) or angles (deg)."
+            ),
+            input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+            keywords=("assembly", "constraints", "mates", "inspect", "health"),
+            min_major=25,
+            effect="read",
+            handler=inv_inspect_constraints,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_extract_assembly_bom",
+            category="assembly",
+            summary="Extract Structured or Parts-Only BOM from BOM.BOMViews with optional CSV export.",
+            description=(
+                "Reads AssemblyComponentDefinition.BOM.BOMViews (structured or parts_only), extracting item number, "
+                "part number, stock number, subject, description, material, quantity, total quantity, and mass (kg/g). "
+                "Optionally writes UTF-8-SIG CSV strictly inside CAD-Workspace\\Inventor."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "view_type": {"type": "string", "enum": ["structured", "parts_only", "model_data"], "default": "structured"},
+                    "first_level_only": {"type": "boolean", "default": False},
+                    "include_mass": {"type": "boolean", "default": True},
+                    "csv_output_path": {"type": ["string", "null"]},
+                    "overwrite": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("assembly", "bom", "parts_list", "structured", "parts_only", "mass", "csv"),
+            min_major=25,
+            effect="read",
+            handler=inv_extract_assembly_bom,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_create_sheet_metal",
+            category="sheet_metal",
+            summary="Create a new Metric Sheet Metal .ipt from Sheet Metal.ipt preset or convert the active part.",
+            description=(
+                "Resolves Sheet Metal.ipt via resolve_material_part_template('sheet_metal') or converts the active "
+                "PartDocument via PartDocument.SubType = '{9C464203-9BAE-11D3-8BAD-0060B0CE6BB4}', with optional "
+                "initial thickness (mm), bend radius (mm), K-factor, and bend relief configuration."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "convert_active": {"type": "boolean", "default": False},
+                    "template_path": {"type": ["string", "null"]},
+                    "thickness_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "bend_radius_mm": {"type": ["number", "null"], "minimum": 0},
+                    "k_factor": {"type": ["number", "null"], "exclusiveMinimum": 0, "exclusiveMaximum": 1},
+                    "bend_relief_shape": {"type": ["string", "null"], "enum": ["straight", "round", "tear", "default", None]},
+                    "create_visible": {"type": "boolean", "default": True},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("sheet_metal", "create", "convert", "template", "subtype", "ipt"),
+            min_major=25,
+            effect="write",
+            handler=inv_create_sheet_metal,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_configure_sheet_metal_rule",
+            category="sheet_metal",
+            summary="Configure Sheet Metal style/rule parameters (thickness, bend radius, K-factor, relief) in mm.",
+            description=(
+                "Updates active SheetMetalStyle / UnfoldMethod / SheetMetalComponentDefinition parameters "
+                "converting mm -> cm on Parameter.Value and formatting mm expressions on SheetMetalStyle."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "thickness_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "bend_radius_mm": {"type": ["number", "null"], "minimum": 0},
+                    "k_factor": {"type": ["number", "null"], "exclusiveMinimum": 0, "exclusiveMaximum": 1},
+                    "bend_relief_shape": {"type": ["string", "null"], "enum": ["straight", "rectangular", "round", "obround", "tear", "default", None]},
+                    "bend_relief_width_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "bend_relief_depth_mm": {"type": ["number", "null"], "minimum": 0},
+                    "minimum_remnant_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "gap_size_mm": {"type": ["number", "null"], "minimum": 0},
+                    "corner_relief_shape": {"type": ["string", "null"]},
+                    "corner_relief_size_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "style_name": {"type": ["string", "null"]},
+                    "copy_to_new_style": {"type": "boolean", "default": False},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("sheet_metal", "rule", "style", "thickness", "bend_radius", "k_factor", "relief"),
+            min_major=25,
+            effect="write",
+            handler=inv_configure_sheet_metal_rule,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_add_sheet_metal_face",
+            category="sheet_metal",
+            summary="Create a Sheet Metal Base Face (closed profile) or ContourFlange (open polyline) in mm.",
+            description=(
+                "1:1 parity with sw_sheet_metal.create_base_flange: creates a native FaceFeature from a closed "
+                "planar sketch/profile or a ContourFlangeFeature from an open polyline path inside a transaction."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "mode": {"type": "string", "enum": ["face", "base_face", "base_flange", "contour_flange", "contour"], "default": "face"},
+                    "sketch_name": {"type": ["string", "null"]},
+                    "plane": {"type": "string", "default": "XY"},
+                    "shape": {"type": "string", "enum": ["rectangle", "circle", "polygon", "slot"], "default": "rectangle"},
+                    "width_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "height_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "center_x_mm": {"type": "number", "default": 0.0},
+                    "center_y_mm": {"type": "number", "default": 0.0},
+                    "radius_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "sides": {"type": "integer", "minimum": 3, "default": 6},
+                    "points_mm": {"type": ["array", "null"], "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}},
+                    "distance_mm": {"type": "number", "exclusiveMinimum": 0, "default": 50.0},
+                    "thickness_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "bend_radius_mm": {"type": ["number", "null"], "minimum": 0},
+                    "k_factor": {"type": ["number", "null"], "exclusiveMinimum": 0, "exclusiveMaximum": 1},
+                    "direction": {"type": "string", "enum": ["positive", "negative", "symmetric"], "default": "positive"},
+                    "edge_spec": {},
+                    "feature_name": {"type": ["string", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("sheet_metal", "base_face", "base_flange", "contour_flange", "face"),
+            min_major=25,
+            effect="write",
+            handler=inv_add_sheet_metal_face,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_add_sheet_metal_flange",
+            category="sheet_metal",
+            summary="Add a Sheet Metal Flange, Hem, CornerSeam, CornerRound, CornerChamfer, or Fold feature.",
+            description=(
+                "Adds edge-based or bend-line Sheet Metal features (FlangeFeatures, HemFeatures, CornerFeatures, "
+                "CornerRoundFeatures, CornerChamferFeatures, FoldFeatures) converting external mm -> cm and deg -> rad."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "feature_kind": {
+                        "type": "string",
+                        "enum": ["flange", "edge_flange", "hem", "corner_round", "corner_chamfer", "corner_seam", "fold"],
+                        "default": "flange",
+                    },
+                    "edge_spec": {},
+                    "distance_mm": {"type": "number", "exclusiveMinimum": 0, "default": 20.0},
+                    "angle_deg": {"type": "number", "exclusiveMinimum": 0, "default": 90.0},
+                    "bend_position": {"type": "string", "default": "inside_bend_face"},
+                    "height_datum": {"type": "string", "default": "outer"},
+                    "direction": {"type": "string", "enum": ["positive", "negative", "symmetric"], "default": "positive"},
+                    "bend_radius_mm": {"type": ["number", "null"], "minimum": 0},
+                    "width_type": {"type": "string", "enum": ["edge", "centered"], "default": "edge"},
+                    "width_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "auto_miter": {"type": "boolean", "default": True},
+                    "hem_type": {"type": "string", "enum": ["single", "double", "teardrop", "rolled"], "default": "single"},
+                    "gap_mm": {"type": "number", "minimum": 0, "default": 0.5},
+                    "length_mm": {"type": "number", "exclusiveMinimum": 0, "default": 6.0},
+                    "radius_mm": {"type": "number", "exclusiveMinimum": 0, "default": 2.0},
+                    "on_edge_side": {"type": "boolean", "default": True},
+                    "corner_type": {"type": "string", "enum": ["no_overlap", "overlap", "reverse_overlap", "symmetric_gap"], "default": "no_overlap"},
+                    "ripped_corner": {"type": "boolean", "default": False},
+                    "percent_overlap": {"type": "number", "minimum": 0, "default": 0.0},
+                    "sketch_name": {"type": ["string", "null"]},
+                    "line_index": {"type": "integer", "minimum": 1, "default": 1},
+                    "bend_location": {"type": "string", "enum": ["centerline", "start", "end"], "default": "centerline"},
+                    "positive_direction": {"type": "boolean", "default": True},
+                    "positive_side": {"type": "boolean", "default": True},
+                    "feature_name": {"type": ["string", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("sheet_metal", "flange", "edge_flange", "hem", "corner_seam", "corner_round", "corner_chamfer", "fold"),
+            min_major=25,
+            effect="write",
+            handler=inv_add_sheet_metal_flange,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_add_sheet_metal_cut",
+            category="sheet_metal",
+            summary="Create a normal Sheet Metal Cut feature across thickness, through-all, distance, or bends.",
+            description=(
+                "Creates a native CutFeature via SheetMetalFeatures.CutFeatures converting profile and cut depth "
+                "from mm -> cm, with optional CutAcrossBends and CutNormalToFlat flags."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "sketch_name": {"type": ["string", "null"]},
+                    "plane": {"type": "string", "default": "XY"},
+                    "face_spec": {"type": ["object", "null"]},
+                    "shape": {"type": "string", "enum": ["rectangle", "circle", "polygon", "slot"], "default": "rectangle"},
+                    "center_x_mm": {"type": "number", "default": 0.0},
+                    "center_y_mm": {"type": "number", "default": 0.0},
+                    "width_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "height_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "radius_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "slot_end_x_mm": {"type": ["number", "null"]},
+                    "slot_end_y_mm": {"type": ["number", "null"]},
+                    "sides": {"type": "integer", "minimum": 3, "default": 6},
+                    "points_mm": {"type": ["array", "null"]},
+                    "extent_type": {"type": "string", "enum": ["thickness", "through_all", "to_next", "distance"], "default": "thickness"},
+                    "distance_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                    "direction": {"type": "string", "enum": ["positive", "negative", "symmetric"], "default": "negative"},
+                    "cut_across_bends": {"type": "boolean", "default": False},
+                    "cut_normal_to_flat": {"type": "boolean", "default": True},
+                    "feature_name": {"type": ["string", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("sheet_metal", "cut", "cutout", "punch", "normal_cut", "thickness"),
+            min_major=25,
+            effect="write",
+            handler=inv_add_sheet_metal_cut,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_generate_flat_pattern",
+            category="sheet_metal",
+            summary="Generate/read Sheet Metal FlatPattern extents & bend table (mm/deg) or run Unfold/Refold.",
+            description=(
+                "Invokes SheetMetalComponentDefinition.Unfold()/Unfold2() to generate FlatPattern, reading "
+                "flat length (mm), flat width (mm), area (mm^2), bend count, and FlatBendResults bend table; "
+                "or adds native UnfoldFeature / RefoldFeature on a stationary planar face."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "mode": {"type": "string", "enum": ["flat_pattern", "flat", "unfold", "refold"], "default": "flat_pattern"},
+                    "base_face_spec": {"type": ["object", "null"]},
+                    "exit_flat_pattern_edit": {"type": "boolean", "default": True},
+                    "feature_name": {"type": ["string", "null"]},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("sheet_metal", "flat_pattern", "unfold", "refold", "bend_table", "extents"),
+            min_major=25,
+            effect="write",
+            handler=inv_generate_flat_pattern,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_export_flat_pattern_dxf",
+            category="sheet_metal",
+            summary="Export Sheet Metal FlatPattern to DXF via DataIO.WriteDataToFile inside CAD-Workspace\\Inventor.",
+            description=(
+                "Exports the active Sheet Metal part's FlatPattern via FlatPattern.DataIO.WriteDataToFile with "
+                "ACAD version, profile/bend layer names, polyline merge, and spline simplification options, "
+                "verifying non-empty output and SHA-256 strictly inside CAD-Workspace\\Inventor."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["output_path"],
+                "properties": {
+                    "output_path": {"type": "string", "minLength": 1},
+                    "acad_version": {"type": "string", "enum": ["2018", "2013", "2010", "2007", "2004", "2000", "R12"], "default": "2018"},
+                    "include_bend_lines": {"type": "boolean", "default": True},
+                    "include_tangent_lines": {"type": "boolean", "default": True},
+                    "include_sketches": {"type": "boolean", "default": False},
+                    "merge_profiles_into_polyline": {"type": "boolean", "default": True},
+                    "simplify_splines": {"type": "boolean", "default": True},
+                    "spline_tolerance_mm": {"type": "number", "exclusiveMinimum": 0, "default": 0.01},
+                    "outer_profile_layer": {"type": "string", "default": "IV_OUTER_PROFILE"},
+                    "interior_profiles_layer": {"type": "string", "default": "IV_INTERIOR_PROFILES"},
+                    "bend_up_layer": {"type": "string", "default": "IV_BEND"},
+                    "bend_down_layer": {"type": "string", "default": "IV_BEND_DOWN"},
+                    "exit_flat_pattern_edit": {"type": "boolean", "default": True},
+                    "overwrite": {"type": "boolean", "default": True},
+                },
+                "additionalProperties": False,
+            },
+            keywords=("sheet_metal", "flat_pattern", "dxf", "export", "laser", "cnc", "dataio"),
+            min_major=25,
+            effect="write",
+            handler=inv_export_flat_pattern_dxf,
+        )
+    )
+
+    reg.register(
+        ToolEntry(
+            name="inv_inspect_sheet_metal",
+            category="sheet_metal",
+            summary="Read-only Sheet Metal audit (subtype, active rule in mm, features, bodies, flat pattern).",
+            description=(
+                "1:1 parity with sw_sheet_metal.sheet_metal_evidence: inspects DocumentSubType, active rule "
+                "(thickness_mm, bend_radius_mm, k_factor, relief), feature tree health, bodies, and flat pattern."
+            ),
+            input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+            keywords=("sheet_metal", "inspect", "evidence", "rule", "flat_pattern", "audit"),
+            min_major=25,
+            effect="read",
+            handler=inv_inspect_sheet_metal,
         )
     )
 

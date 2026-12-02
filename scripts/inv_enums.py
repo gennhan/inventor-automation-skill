@@ -47,7 +47,7 @@ class PartFeatureExtentDirectionEnum(IntEnum):
 
 
 class ExtentTypeEnum(IntEnum):
-    """Autodesk Inventor PartFeatureExtentEnum values."""
+    """Autodesk Inventor PartFeatureExtentEnum values (TypeLib verified)."""
 
     kDistanceExtent = 20737
     kAngleExtent = 20738
@@ -56,6 +56,20 @@ class ExtentTypeEnum(IntEnum):
     kToExtent = 20741
     kFromToExtent = 20742
     kThroughAllExtent = 20743
+    kPitchAndRevolutionCoilExtent = 20744
+    kRevolutionAndHeightCoilExtent = 20745
+    kPitchAndHeightCoilExtent = 20746
+    kSpiralCoilExtent = 20747
+    kFlangeDistanceExtent = 20748
+    kFlangeToExtent = 20749
+    kFlangeLegacyDistanceExtent = 20750
+    kEdgeWidthExtent = 20751
+    kWidthOffsetWidthExtent = 20752
+    kOffsetWidthExtent = 20753
+    kFromToWidthExtent = 20754
+    kCenteredWidthExtent = 20755
+    kCutAcrossBendsExtent = 20756
+    kDistanceFromFaceExtent = 20757
 
 
 class ViewOrientationTypeEnum(IntEnum):
@@ -957,6 +971,217 @@ class ColorSourceTypeEnum(IntEnum):
     kSheetColorSource = 79108
 
 
+# ---------------------------------------------------------------------------
+# Phase 3A Assembly & Sheet Metal Enums (Inventor 2021 Major 25 TypeLib verified)
+# ---------------------------------------------------------------------------
+
+
+class BOMStructureEnum(IntEnum):
+    """Autodesk Inventor BOMStructureEnum values (TypeLib verified)."""
+
+    kDefaultBOMStructure = 51969
+    kNormalBOMStructure = 51970
+    kPhantomBOMStructure = 51971
+    kReferenceBOMStructure = 51972
+    kPurchasedBOMStructure = 51973
+    kInseparableBOMStructure = 51974
+    kVariesBOMStructure = 51975
+
+
+class BOMViewTypeEnum(IntEnum):
+    """Autodesk Inventor BOMViewTypeEnum values (TypeLib verified)."""
+
+    kModelDataBOMViewType = 62465
+    kStructuredBOMViewType = 62466
+    kPartsOnlyBOMViewType = 62467
+
+
+class BOMQuantityTypeEnum(IntEnum):
+    """Autodesk Inventor BOMQuantityTypeEnum values (TypeLib verified)."""
+
+    kEachBOMQuantity = 52225
+    kParameterBOMQuantity = 52226
+
+
+class FileFormatEnum(IntEnum):
+    """Autodesk Inventor FileFormatEnum values for BOMView.Export (TypeLib verified)."""
+
+    kMicrosoftExcelFormat = 74498
+    kTextFileTabDelimitedFormat = 74501
+    kTextFileCommaDelimitedFormat = 74502
+    kUnicodeTextFileTabDelimitedFormat = 74503
+    kUnicodeTextFileCommaDelimitedFormat = 74504
+
+
+class MateConstraintSolutionTypeEnum(IntEnum):
+    """Autodesk Inventor MateConstraintSolutionTypeEnum values for AddMateConstraint2 (TypeLib verified)."""
+
+    kOpposedSolutionType = 115457
+    kAlignedSolutionType = 115458
+    kUndirectedSolutionType = 115459
+    kNoSolutionType = 115460
+
+
+class AngleConstraintSolutionTypeEnum(IntEnum):
+    """Autodesk Inventor AngleConstraintSolutionTypeEnum values for AddAngleConstraint (TypeLib verified)."""
+
+    kDirectedSolution = 78593
+    kUndirectedSolution = 78594
+    kReferenceVectorSolution = 78595
+
+
+class OccurrenceDOFStateEnum(IntEnum):
+    """Autodesk Inventor OccurrenceDOFStateEnum values (TypeLib verified)."""
+
+    kCanRetainDegreeOfFreedom = 78081
+    kCanIgnoreDegreeOfFreedom = 78082
+    kNoDegreeOfFreedomState = 78083
+
+
+class BendPositionEnum(IntEnum):
+    """Autodesk Inventor BendPositionEnum values for FlangeDefinition.BendPosition (TypeLib verified)."""
+
+    kBendPositionOutsideBaseFace = 75009
+    kBendPositionAdjacentFace = 75010
+    kBendPositionInsideBendFace = 75011
+    kBendPositionTangentToSideFace = 75012
+    kBendPositionInnerEdgeOffset = 75013
+    kBendPositionOuterEdgeOffset = 75014
+    kBendPositionInsideReferencePlane = 75015
+    kBendPositionOutsideReferencePlane = 75016
+
+
+class BendReliefShapeEnum(IntEnum):
+    """Autodesk Inventor BendReliefShapeEnum values for SheetMetalStyle.BendReliefShape (TypeLib verified)."""
+
+    kStraightBendReliefShape = 27905
+    kRoundBendReliefShape = 27906
+    kDefaultBendReliefShape = 27907
+    kTearBendReliefShape = 27908
+
+
+class BendTransitionEnum(IntEnum):
+    """Autodesk Inventor BendTransitionEnum values (TypeLib verified)."""
+
+    kNoBendTransition = 28161
+    kIntersectionBendTransition = 28162
+    kStraightLineBendTransition = 28163
+    kArcBendTransition = 28164
+    kDefaultBendTransition = 28165
+    kTrimToBendBendTransition = 28166
+
+
+class CornerReliefShapeEnum(IntEnum):
+    """Autodesk Inventor CornerReliefShapeEnum values for SheetMetalStyle (TypeLib verified)."""
+
+    kRoundCornerReliefShape = 28417
+    kSquareCornerReliefShape = 28418
+    kTearCornerReliefShape = 28419
+    kTrimToBendReliefShape = 28420
+    kLinearWeldReliefShape = 28421
+    kDefaultCornerReliefShape = 28422
+    kArcWeldCornerReliefShape = 28425
+    kNoReplacementCornerReliefShape = 28426
+    kIntersectionCornerReliefShape = 28427
+    kFullRoundCornerReliefShape = 28428
+    kRoundWithRadiusCornerReliefShape = 28429
+    kLaserWeldReliefShape = 28430
+
+
+class CornerTypeEnum(IntEnum):
+    """Autodesk Inventor CornerTypeEnum values for CornerDefinition.CornerType (TypeLib verified)."""
+
+    kCornerOverlap = 76033
+    kCornerNoOverlap = 76034
+    kCornerReverseOverlap = 76035
+
+
+class CornerDefinitionTypeEnum(IntEnum):
+    """Autodesk Inventor CornerDefinitionTypeEnum values (TypeLib verified)."""
+
+    kCornerMaxDistance = 79105
+    kCornerFaceEdgeDistance = 79106
+
+
+class HeightDatumTypeEnum(IntEnum):
+    """Autodesk Inventor HeightDatumTypeEnum values for FlangeDefinition.SetDistanceHeightExtent (TypeLib verified)."""
+
+    kHeightDatumOuter = 75521
+    kHeightDatumInner = 75522
+    kHeightDatumTangent = 75523
+    kHeightDatumOuterOrtho = 75524
+    kHeightDatumInnerOrtho = 75525
+
+
+class HemTypeEnum(IntEnum):
+    """Autodesk Inventor HemTypeEnum values for HemDefinition (TypeLib verified)."""
+
+    kSingleHemType = 75265
+    kTeardropHemType = 75266
+    kRolledHemType = 75267
+    kDoubleHemType = 75268
+
+
+class BendLocationEnum(IntEnum):
+    """Autodesk Inventor BendLocationEnum values for FoldDefinition (TypeLib verified)."""
+
+    kCenterlineOfBend = 75777
+    kStartOfBend = 75778
+    kEndOfBend = 75779
+
+
+class BendAngleTypeEnum(IntEnum):
+    """Autodesk Inventor BendAngleTypeEnum values (TypeLib verified)."""
+
+    kBendingAngleType = 81665
+    kOpenAngleType = 81666
+    kDefaultAngleType = 81667
+
+
+class DoubleBendTypeEnum(IntEnum):
+    """Autodesk Inventor DoubleBendTypeEnum values for BendDefinition (TypeLib verified)."""
+
+    kDoubleBendFixedEdges = 74753
+    kDoubleBend45Degree = 74754
+    kDoubleBend90Degree = 74755
+    kDoubleBendFullRadius = 74756
+    kDoubleBendSingle = 74757
+    kDoubleBendNoBend = 74758
+
+
+class UnfoldMethodTypeEnum(IntEnum):
+    """Autodesk Inventor UnfoldMethodTypeEnum values for UnfoldMethod (TypeLib verified)."""
+
+    kLinearUnfoldMethod = 28673
+    kBendTableUnfoldMethod = 28674
+    kCustomEquationUnfoldMethod = 28675
+
+
+class FlatPatternEdgeTypeEnum(IntEnum):
+    """Autodesk Inventor FlatPatternEdgeTypeEnum values for FlatPattern.GetEdgesOfType (TypeLib verified)."""
+
+    kTangentFlatPatternEdge = 64001
+    kBendUpFlatPatternEdge = 64004
+    kBendDownFlatPatternEdge = 64005
+
+
+class FlatPatternFaceTypeEnum(IntEnum):
+    """Autodesk Inventor FlatPatternFaceTypeEnum values (TypeLib verified)."""
+
+    kFlatPatternUnknownFace = 106753
+    kFlatPatternFrontFace = 106754
+    kFlatPatternBackFace = 106755
+    kFlatPatternDetailFace = 106756
+
+
+class SheetMetalPropertyEnum(IntEnum):
+    """Autodesk Inventor SheetMetalPropertyEnum values (TypeLib verified)."""
+
+    kSheetMetalFlatPatternLength = 78849
+    kSheetMetalFlatPatternWidth = 78850
+    kSheetMetalFlatPatternArea = 78851
+
+
 class ObjectTypeEnum(IntEnum):
     """Verified subset of Autodesk Inventor ObjectTypeEnum values for B-Rep, Sketch & Part Features."""
 
@@ -1112,6 +1337,63 @@ class ObjectTypeEnum(IntEnum):
     kHoleThreadNoteObject = 117491712
     kSurfaceTextureSymbolDefinitionObject = 117496832
     kSurfaceTextureISODefinitionObject = 117498368
+
+    # Assembly occurrences, constraints & BOM objects (Phase 3A, TypeLib verified)
+    kComponentOccurrencesObject = 67114544
+    kComponentOccurrenceProxyObject = 67113888
+    kAssemblyConstraintsObject = 100664320
+    kAngleConstraintObject = 100665088
+    kInsertConstraintObject = 100665344
+    kTangentConstraintObject = 100665600
+    kMateConstraintObject = 100665856
+    kTransitionalConstraintObject = 100666112
+    kFlushConstraintObject = 100666368
+    kRotateRotateConstraintObject = 100666624
+    kRotateTranslateConstraintObject = 100666880
+    kTranslateTranslateConstraintObject = 100667136
+    kAssemblySymmetryConstraintObject = 100707840
+    kBOMObject = 100673792
+    kBOMViewsObject = 100674048
+    kBOMViewObject = 100674304
+    kBOMRowObject = 100674816
+    kBOMRowsEnumeratorObject = 100681984
+
+    # Sheet Metal component definition, features, styles & flat pattern (Phase 3A, TypeLib verified)
+    kSheetMetalComponentDefinitionObject = 150995200
+    kSheetMetalFeaturesObject = 150995456
+    kSheetMetalStylesObject = 150995712
+    kSheetMetalStyleObject = 150995968
+    kUnfoldMethodsObject = 150996224
+    kUnfoldMethodObject = 150996480
+    kCornerFeaturesObject = 150996736
+    kCornerFeatureObject = 150996992
+    kBendFeaturesObject = 150997248
+    kBendFeatureObject = 150997504
+    kCutFeaturesObject = 150997760
+    kCutFeatureObject = 150998016
+    kHemFeaturesObject = 150998272
+    kHemFeatureObject = 150998528
+    kFoldFeaturesObject = 150998784
+    kFoldFeatureObject = 150999296
+    kCornerRoundFeaturesObject = 150999552
+    kCornerRoundFeatureObject = 150999808
+    kCornerChamferFeaturesObject = 151000064
+    kCornerChamferFeatureObject = 151000320
+    kFaceFeaturesObject = 151000576
+    kFaceFeatureObject = 151000832
+    kFlangeFeaturesObject = 151001088
+    kFlangeFeatureObject = 151001344
+    kContourFlangeFeaturesObject = 151001600
+    kContourFlangeFeatureObject = 151001856
+    kPunchToolFeaturesObject = 151002112
+    kPunchToolFeatureObject = 151002368
+    kFlatPatternObject = 151002624
+    kFlatBendResultsObject = 151005696
+    kFlatBendResultObject = 151005952
+    kLoftedFlangeFeatureObject = 151015680
+    kUnfoldFeatureObject = 151016448
+    kRefoldFeatureObject = 151017216
+    kRipFeatureObject = 151020032
 
 
 # Top-level aliases for convenient direct imports
@@ -1447,6 +1729,22 @@ FEATURE_OBJECT_TYPE_NAMES: dict[int, str] = {
     int(ObjectTypeEnum.kCircularPatternFeatureObject): "circular_pattern",
     int(ObjectTypeEnum.kMirrorFeatureObject): "mirror",
     int(ObjectTypeEnum.kRibFeatureObject): "rib",
+    # Sheet Metal features (Phase 3A)
+    int(ObjectTypeEnum.kFaceFeatureObject): "sheet_metal_face",
+    int(ObjectTypeEnum.kFlangeFeatureObject): "flange",
+    int(ObjectTypeEnum.kContourFlangeFeatureObject): "contour_flange",
+    int(ObjectTypeEnum.kCutFeatureObject): "sheet_metal_cut",
+    int(ObjectTypeEnum.kHemFeatureObject): "hem",
+    int(ObjectTypeEnum.kFoldFeatureObject): "fold",
+    int(ObjectTypeEnum.kBendFeatureObject): "bend",
+    int(ObjectTypeEnum.kCornerFeatureObject): "corner_seam",
+    int(ObjectTypeEnum.kCornerRoundFeatureObject): "corner_round",
+    int(ObjectTypeEnum.kCornerChamferFeatureObject): "corner_chamfer",
+    int(ObjectTypeEnum.kPunchToolFeatureObject): "punch_tool",
+    int(ObjectTypeEnum.kUnfoldFeatureObject): "unfold",
+    int(ObjectTypeEnum.kRefoldFeatureObject): "refold",
+    int(ObjectTypeEnum.kRipFeatureObject): "rip",
+    int(ObjectTypeEnum.kLoftedFlangeFeatureObject): "lofted_flange",
 }
 
 
@@ -1693,3 +1991,113 @@ def heading_placement_name(code: int) -> str:
 def balloon_type_name(code: int) -> str:
     """Return a normalized lowercase label for a BalloonTypeEnum integer."""
     return BALLOON_TYPE_NAMES.get(int(code), f"unknown({code})")
+
+
+# Document SubType GUIDs (Autodesk Inventor DocumentSubTypeID constants)
+MODELING_PART_SUBTYPE_GUID = "{4D29B490-49B2-11D0-93C3-7E0706000000}"
+SHEET_METAL_SUBTYPE_GUID = "{9C464203-9BAE-11D3-8BAD-0060B0CE6BB4}"
+ASSEMBLY_SUBTYPE_GUID = "{E60F81E1-49B3-11D0-93C3-7E0706000000}"
+
+BOM_STRUCTURE_NAMES: dict[int, str] = {
+    int(BOMStructureEnum.kDefaultBOMStructure): "default",
+    int(BOMStructureEnum.kNormalBOMStructure): "normal",
+    int(BOMStructureEnum.kPhantomBOMStructure): "phantom",
+    int(BOMStructureEnum.kReferenceBOMStructure): "reference",
+    int(BOMStructureEnum.kPurchasedBOMStructure): "purchased",
+    int(BOMStructureEnum.kInseparableBOMStructure): "inseparable",
+    int(BOMStructureEnum.kVariesBOMStructure): "varies",
+}
+
+BOM_VIEW_TYPE_NAMES: dict[int, str] = {
+    int(BOMViewTypeEnum.kModelDataBOMViewType): "model_data",
+    int(BOMViewTypeEnum.kStructuredBOMViewType): "structured",
+    int(BOMViewTypeEnum.kPartsOnlyBOMViewType): "parts_only",
+}
+
+ASSEMBLY_CONSTRAINT_TYPE_NAMES: dict[int, str] = {
+    int(ObjectTypeEnum.kMateConstraintObject): "mate",
+    int(ObjectTypeEnum.kFlushConstraintObject): "flush",
+    int(ObjectTypeEnum.kInsertConstraintObject): "insert",
+    int(ObjectTypeEnum.kAngleConstraintObject): "angle",
+    int(ObjectTypeEnum.kTangentConstraintObject): "tangent",
+    int(ObjectTypeEnum.kTransitionalConstraintObject): "transitional",
+    int(ObjectTypeEnum.kRotateRotateConstraintObject): "rotate_rotate",
+    int(ObjectTypeEnum.kRotateTranslateConstraintObject): "rotate_translate",
+    int(ObjectTypeEnum.kTranslateTranslateConstraintObject): "translate_translate",
+    int(ObjectTypeEnum.kAssemblySymmetryConstraintObject): "symmetry",
+}
+
+BEND_POSITION_NAMES: dict[int, str] = {
+    int(BendPositionEnum.kBendPositionOutsideBaseFace): "outside_base_face",
+    int(BendPositionEnum.kBendPositionAdjacentFace): "adjacent_face",
+    int(BendPositionEnum.kBendPositionInsideBendFace): "inside_bend_face",
+    int(BendPositionEnum.kBendPositionTangentToSideFace): "tangent_to_side_face",
+    int(BendPositionEnum.kBendPositionInnerEdgeOffset): "inner_edge_offset",
+    int(BendPositionEnum.kBendPositionOuterEdgeOffset): "outer_edge_offset",
+    int(BendPositionEnum.kBendPositionInsideReferencePlane): "inside_reference_plane",
+    int(BendPositionEnum.kBendPositionOutsideReferencePlane): "outside_reference_plane",
+}
+
+BEND_RELIEF_SHAPE_NAMES: dict[int, str] = {
+    int(BendReliefShapeEnum.kStraightBendReliefShape): "straight",
+    int(BendReliefShapeEnum.kRoundBendReliefShape): "round",
+    int(BendReliefShapeEnum.kDefaultBendReliefShape): "default",
+    int(BendReliefShapeEnum.kTearBendReliefShape): "tear",
+}
+
+CORNER_RELIEF_SHAPE_NAMES: dict[int, str] = {
+    int(CornerReliefShapeEnum.kRoundCornerReliefShape): "round",
+    int(CornerReliefShapeEnum.kSquareCornerReliefShape): "square",
+    int(CornerReliefShapeEnum.kTearCornerReliefShape): "tear",
+    int(CornerReliefShapeEnum.kTrimToBendReliefShape): "trim_to_bend",
+    int(CornerReliefShapeEnum.kLinearWeldReliefShape): "linear_weld",
+    int(CornerReliefShapeEnum.kDefaultCornerReliefShape): "default",
+    int(CornerReliefShapeEnum.kArcWeldCornerReliefShape): "arc_weld",
+    int(CornerReliefShapeEnum.kNoReplacementCornerReliefShape): "no_replacement",
+    int(CornerReliefShapeEnum.kIntersectionCornerReliefShape): "intersection",
+    int(CornerReliefShapeEnum.kFullRoundCornerReliefShape): "full_round",
+    int(CornerReliefShapeEnum.kRoundWithRadiusCornerReliefShape): "round_with_radius",
+    int(CornerReliefShapeEnum.kLaserWeldReliefShape): "laser_weld",
+}
+
+HEM_TYPE_NAMES: dict[int, str] = {
+    int(HemTypeEnum.kSingleHemType): "single",
+    int(HemTypeEnum.kTeardropHemType): "teardrop",
+    int(HemTypeEnum.kRolledHemType): "rolled",
+    int(HemTypeEnum.kDoubleHemType): "double",
+}
+
+
+def bom_structure_name(code: int) -> str:
+    """Return a normalized lowercase label for a BOMStructureEnum integer."""
+    return BOM_STRUCTURE_NAMES.get(int(code), f"unknown({code})")
+
+
+def bom_view_type_name(code: int) -> str:
+    """Return a normalized lowercase label for a BOMViewTypeEnum integer."""
+    return BOM_VIEW_TYPE_NAMES.get(int(code), f"unknown({code})")
+
+
+def constraint_object_type_name(code: int) -> str:
+    """Return a normalized lowercase label for an AssemblyConstraint ObjectTypeEnum integer."""
+    return ASSEMBLY_CONSTRAINT_TYPE_NAMES.get(int(code), f"constraint({code})")
+
+
+def bend_position_name(code: int) -> str:
+    """Return a normalized lowercase label for a BendPositionEnum integer."""
+    return BEND_POSITION_NAMES.get(int(code), f"unknown({code})")
+
+
+def bend_relief_shape_name(code: int) -> str:
+    """Return a normalized lowercase label for a BendReliefShapeEnum integer."""
+    return BEND_RELIEF_SHAPE_NAMES.get(int(code), f"unknown({code})")
+
+
+def corner_relief_shape_name(code: int) -> str:
+    """Return a normalized lowercase label for a CornerReliefShapeEnum integer."""
+    return CORNER_RELIEF_SHAPE_NAMES.get(int(code), f"unknown({code})")
+
+
+def hem_type_name(code: int) -> str:
+    """Return a normalized lowercase label for a HemTypeEnum integer."""
+    return HEM_TYPE_NAMES.get(int(code), f"unknown({code})")
