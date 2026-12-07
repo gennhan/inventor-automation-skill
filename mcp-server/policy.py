@@ -76,9 +76,6 @@ _READ: frozenset[str] = frozenset(
         "inv_inspect_mesh_reference",
         "inv_inspect_motion_constraints",
         "inv_validate_motion_study",
-        # Planned read-only Phase 1B / Phase 2 / Phase 3 tools
-        "inv_measure_geometry",
-        "inv_inspect_sketches",
         "inv_validate_design_spec",
     }
 )
@@ -166,13 +163,6 @@ _WRITE: frozenset[str] = frozenset(
         "inv_create_roller_sprocket",
         "inv_import_mesh_reference",
         "inv_run_kinematic_motion",
-        # Planned Phase 3B write tools
-        "inv_export_active",
-        "inv_review_active",
-        "inv_generate_drawing",
-        "inv_add_gdt_annotation",
-        "inv_set_iproperties",
-        "inv_export_bom",
     }
 )
 
@@ -182,7 +172,6 @@ _DESTRUCTIVE: frozenset[str] = frozenset(
         "inv_delete_feature",
         "inv_delete_property",
         "inv_delete_parameter",
-        "inv_close_documents",
         "inv_pack_and_go",
         "inv_batch_export_files",
     }
@@ -281,7 +270,6 @@ _NOTES: dict[str, str] = {
     "inv_export_flat_pattern_dxf": "Exports a Sheet Metal FlatPattern to DXF via DataIO.WriteDataToFile with ACAD version & layer controls strictly inside CAD-Workspace\\Inventor.",
     "inv_inspect_sheet_metal": "Read-only Sheet Metal audit (subtype, active rule in mm, features, bodies, and flat pattern summary).",
     "inv_read_artifact": "Read-only bounded SHA-256 verified reader for opaque artifact handles strictly inside CAD-Workspace\\Inventor.",
-    "inv_close_documents": "May close open Inventor documents; unsaved changes can be lost.",
     "inv_pack_and_go": "Copies assembly and referenced files into a destination folder and may overwrite targets.",
     "inv_export_assembly_bom": "Exports a reviewed UTF-8-SIG assembly BOM CSV strictly inside CAD-Workspace\\Inventor.",
     "inv_build_release_package": "Builds a full manufacturing release package (Pack & Go, STEP/PDF/DXF/flat-pattern DXF, BOM CSV, traceability, SHA-256 delivery_manifest.json, optional ZIP) inside CAD-Workspace\\Inventor.",
@@ -320,7 +308,6 @@ _ACTIVE_DOCUMENT_WRITES: frozenset[str] = frozenset(
     {
         "inv_capture_view_png",
         "inv_save_document",
-        "inv_close_documents",
         "inv_create_work_plane",
         "inv_sketch_and_extrude",
         "inv_revolve",
@@ -361,9 +348,6 @@ _ACTIVE_DOCUMENT_WRITES: frozenset[str] = frozenset(
         "inv_format_parts_list_tcvn",
         "inv_add_parts_list",
         "inv_add_balloons",
-        "inv_export_active",
-        "inv_review_active",
-        "inv_add_gdt_annotation",
         "inv_add_component",
         "inv_manage_component",
         "inv_add_constraint",
@@ -373,8 +357,6 @@ _ACTIVE_DOCUMENT_WRITES: frozenset[str] = frozenset(
         "inv_add_sheet_metal_cut",
         "inv_generate_flat_pattern",
         "inv_export_flat_pattern_dxf",
-        "inv_set_iproperties",
-        "inv_export_bom",
         "inv_pack_and_go",
         "inv_export_assembly_bom",
         "inv_build_release_package",
@@ -393,7 +375,6 @@ _ACTIVE_DOCUMENT_WRITES: frozenset[str] = frozenset(
 # to a single saved native document path.
 _UNSUPPORTED_DOCUMENT_WRITES: frozenset[str] = frozenset(
     {
-        "inv_close_documents",
         "inv_pack_and_go",
         "inv_build_release_package",
     }

@@ -26,14 +26,14 @@
   </a>
   <img src="https://img.shields.io/badge/Autodesk_Inventor-2021_(Major_25)-EE7600?style=for-the-badge&logo=autodesk&logoColor=white" alt="Autodesk Inventor 2021" />
   <img src="https://img.shields.io/badge/MCP_Server-118_Tools-8957E5?style=for-the-badge" alt="118 MCP Tools" />
-  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.11+" />
+  <img src="https://img.shields.io/badge/Python-3.13%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.13+" />
 </p>
 
 <!-- VERIFICATION & STANDARDS TAGS -->
 <p>
   <img src="https://img.shields.io/badge/Live_COM_Verification-49%2F49_PASS-2EA043?style=flat-square" alt="49/49 Live Pass" />
   <img src="https://img.shields.io/badge/3D_%26_2D_Audit-100%2F100_PASS-2EA043?style=flat-square" alt="100/100 Audit" />
-  <img src="https://img.shields.io/badge/Unit_Tests-153%2B_Passing-2F81F7?style=flat-square&logo=pytest&logoColor=white" alt="Pytest Passing" />
+  <img src="https://img.shields.io/badge/Unit_Tests-175_Passing-2F81F7?style=flat-square&logo=pytest&logoColor=white" alt="Pytest Passing" />
   <img src="https://img.shields.io/badge/Standards-TCVN_%7C_ISO_2768--mK_%7C_ISO_1101-DA251D?style=flat-square" alt="TCVN ISO Standards" />
   <img src="https://img.shields.io/badge/Platform-Windows_COM_(pywin32)-0078D6?style=flat-square&logo=windows&logoColor=white" alt="Windows COM" />
 </p>
@@ -127,12 +127,12 @@ $\color{#2EA043}{\textbf{Manufacturing-ready 2D/3D quality upgrade}}$ verified e
 
 * **OS:** Windows 10 / 11 (64-bit)
 * **CAD:** Autodesk Inventor **2021+** (live verified on **2021.2 / Major 25**; version capability gates automatically guard Major 26–31 APIs such as `ModelStates`, `MarkFeature`, and `replace_bom_view`)
-* **Python:** Python `3.11+` (tested on `3.13.x`)
+* **Python:** Python `3.13+` (tested on `3.13.x`)
 
 ### 2. Clone & Setup Virtual Environment
 
 ```powershell
-git clone [https://github.com/gennhan/inventor-automation-skill.git](https://github.com/gennhan/inventor-automation-skill.git)
+git clone --recurse-submodules https://github.com/gennhan/inventor-automation-skill.git
 cd inventor-automation-skill
 
 python -m venv .venv
@@ -232,7 +232,7 @@ Verified directly against **Autodesk Inventor 2021.2 (Build 252289000, Major 25)
 
 | Verification Suite | Scope | Result | Highlights |
 | :--- | :--- | :---: | :--- |
-| **Offline Regression (`pytest`)** | Core scripts, COM hotfixes, v1.1.0 quality | ![153+ PASS](https://img.shields.io/badge/153%2B_Tests-PASS-2EA043?style=flat-square) | Zero failures, `validate_skill.py` exit `0` |
+| **Offline Regression (`pytest`)** | Core scripts, COM hotfixes, v1.1.0–v1.2.0 quality | ![175 PASS](https://img.shields.io/badge/175_Tests-PASS-2EA043?style=flat-square) | Zero failures, `validate_skill.py` exit `0` |
 | **Live Block 1** | C45 Part → TCVN Drawing → GD&T → PDF Audit | ![14/14 PASS](https://img.shields.io/badge/14%2F14_Steps-PASS-2EA043?style=flat-square) | First-Angle, `ISO 2768-mK`, `Datum A`, `Flatness 0,05`, `Ra 3,2` |
 | **Live Block 2** | Sheet Metal → Assembly → `MODIFY_BK` → Release | ![24/24 PASS](https://img.shields.io/badge/24%2F24_Steps-PASS-2EA043?style=flat-square) | Flat DXF, 0 interference, BOM CSV, `PartsList`, STEP/PDF/SHA-256 |
 | **Live Block 3** | Gears, Spring, Sprocket, STL Mesh, Motion | ![11/11 PASS](https://img.shields.io/badge/11%2F11_Steps-PASS-2EA043?style=flat-square) | `Z20`/`Z40` involute gears, spring volume match, `0°→90°` sweep |

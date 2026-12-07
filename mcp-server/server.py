@@ -2316,9 +2316,13 @@ def inv_create_drawing(
                 drawing_doc=drawing_doc,
             )
             result["views_layout"] = layout_res
+            result["auto_name_sheet"] = bool(auto_name_sheet)
             if layout_res.get("sheet_naming"):
                 result["sheet_naming"] = layout_res["sheet_naming"]
                 result["auto_name_pending"] = False
+            renamed_sheet = str(getattr(sheet, "Name", "") or "")
+            if renamed_sheet:
+                result["active_sheet_name"] = renamed_sheet
         return result
     except Exception as exc:
         return {"ok": False, "status": "fail", **classify_session_error(exc)}
@@ -2345,6 +2349,7 @@ def inv_add_drawing_view(
     gap_mm: float = 20.0,
     dimension_margin_mm: float = 15.0,
     auto_name_sheet: bool = True,
+    allow_existing_views: bool = False,
     sheet_name: str | None = None,
 ) -> dict[str, Any]:
     """Add a BaseView, ProjectedView, or First-Angle auto-layout standard views to the active drawing."""
@@ -2414,6 +2419,7 @@ def inv_add_drawing_view(
                 gap_mm=gap_mm,
                 dimension_margin_mm=dimension_margin_mm,
                 auto_name_sheet=auto_name_sheet,
+                allow_existing_views=allow_existing_views,
                 drawing_doc=drawing_doc,
             )
 
@@ -2522,6 +2528,8 @@ def inv_add_drawing_annotations(
     retrieve_dimensions: bool = True,
     arrange_dimensions: bool = True,
     add_hole_notes: bool = True,
+    include_hole_quantity: bool = True,
+    deduplicate_hole_dimensions: bool = True,
     hole_note_offset_mm: list[float] | None = None,
     view_names: list[str] | None = None,
     sheet_name: str | None = None,
@@ -2566,6 +2574,8 @@ def inv_add_drawing_annotations(
                 sheet,
                 views=views,
                 offset_mm=offset,
+                include_hole_quantity=include_hole_quantity,
+                deduplicate_hole_dimensions=deduplicate_hole_dimensions,
                 drawing_doc=drawing_doc,
             )
             report["hole_thread_notes"] = hole_res
@@ -6781,6 +6791,7 @@ def build_registry() -> ToolRegistry:
                     "gap_mm": {"type": "number", "default": 20.0},
                     "dimension_margin_mm": {"type": "number", "default": 15.0},
                     "auto_name_sheet": {"type": "boolean", "default": True},
+                    "allow_existing_views": {"type": "boolean", "default": False},
                     "sheet_name": {"type": ["string", "null"]},
                 },
                 "additionalProperties": False,
@@ -6883,6 +6894,8 @@ def build_registry() -> ToolRegistry:
                     "retrieve_dimensions": {"type": "boolean", "default": True},
                     "arrange_dimensions": {"type": "boolean", "default": True},
                     "add_hole_notes": {"type": "boolean", "default": True},
+                    "include_hole_quantity": {"type": "boolean", "default": True},
+                    "deduplicate_hole_dimensions": {"type": "boolean", "default": True},
                     "hole_note_offset_mm": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
                     "view_names": {"type": ["array", "null"], "items": {"type": "string"}},
                     "sheet_name": {"type": ["string", "null"]},

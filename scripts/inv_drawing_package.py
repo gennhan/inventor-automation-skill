@@ -1174,11 +1174,36 @@ def _extract_curve_attach_point_cm(curve: Any, app: Any) -> Any | None:
             get_ext = getattr(eval2d, "GetParamExtents", None)
             get_pt = getattr(eval2d, "GetPointAtParam", None)
             if callable(get_ext) and callable(get_pt):
-                ext = get_ext()
+                ext = None
+                for ext_args in ((0.0, 0.0), ()):
+                    try:
+                        cand = get_ext(*ext_args)
+                        if isinstance(cand, (tuple, list)) and len(cand) >= 2:
+                            ext = cand
+                            break
+                    except Exception:
+                        continue
                 if isinstance(ext, (tuple, list)) and len(ext) >= 2:
                     t_mid = 0.5 * (float(ext[0]) + float(ext[1]))
-                    coords = get_pt([t_mid])
-                    if isinstance(coords, (tuple, list)) and len(coords) >= 2:
+                    coords = None
+                    for pt_args in (([t_mid], []), ([t_mid],)):
+                        try:
+                            cand_pt = get_pt(*pt_args)
+                            if isinstance(cand_pt, (tuple, list)):
+                                if len(cand_pt) >= 2 and all(isinstance(v, (int, float)) for v in cand_pt[:2]):
+                                    coords = cand_pt[:2]
+                                    break
+                                for sub in reversed(cand_pt):
+                                    if isinstance(sub, (tuple, list)) and len(sub) >= 2 and all(
+                                        isinstance(v, (int, float)) for v in sub[:2]
+                                    ):
+                                        coords = sub[:2]
+                                        break
+                                if coords is not None:
+                                    break
+                        except Exception:
+                            continue
+                    if coords is not None:
                         return tg.CreatePoint2d(float(coords[0]), float(coords[1]))
         except Exception:
             pass

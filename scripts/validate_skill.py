@@ -67,6 +67,7 @@ REQUIRED_FILES = [
     # Phase 2A automated TCVN 2D drawing core
     "scripts/inv_drawing_spec.py",
     "scripts/inv_drawing.py",
+    "scripts/inv_drawing_helpers.py",
     # Phase 2B GD&T, tolerance extraction, TCVN drawing package (MODIFY_BK), and 2D drawing QA/review
     "scripts/inv_gdt_annotation.py",
     "scripts/inv_tolerance_extract.py",
@@ -94,6 +95,7 @@ REQUIRED_FILES = [
     # References & DRC profiles
     "references/inventor-api-matrix.md",
     "references/tcvn_mechanical.md",
+    "references/modeling_drafting_lessons.md",
     "references/clone_port_map.md",
     "profiles/drc/machined_bracket.json",
     "profiles/drc/sheet_metal_panel.json",

@@ -264,19 +264,63 @@ def _collect_transient_keys(collection: Any) -> set[int]:
     return keys
 
 
+def _extract_byref_vector(raw: Any, dims: int = 3) -> list[float] | None:
+    """Extract a ``dims``-length numeric vector from a COM ByRef return value or plain list."""
+    if raw is None:
+        return None
+    if isinstance(raw, (list, tuple)):
+        if len(raw) >= dims and all(isinstance(v, (int, float)) for v in raw[:dims]):
+            return [float(raw[i]) for i in range(dims)]
+        # Late-bound pywin32 ByRef returns tuple of out-params, e.g. ((nx, ny, nz),) or (pts, (nx, ny, nz))
+        for item in reversed(raw):
+            if isinstance(item, (list, tuple)) and len(item) >= dims and all(
+                isinstance(v, (int, float)) for v in item[:dims]
+            ):
+                return [float(item[i]) for i in range(dims)]
+    return None
+
+
+def _extract_byref_pair(raw: Any) -> tuple[float, float] | None:
+    """Extract a 2-float extent pair from ``GetParamExtents`` ByRef tuple or plain 2-tuple."""
+    if not isinstance(raw, (list, tuple)):
+        return None
+    if len(raw) >= 2 and isinstance(raw[0], (int, float)) and isinstance(raw[1], (int, float)):
+        return float(raw[0]), float(raw[1])
+    for item in reversed(raw):
+        if isinstance(item, (list, tuple)) and len(item) >= 2 and all(
+            isinstance(v, (int, float)) for v in item[:2]
+        ):
+            return float(item[0]), float(item[1])
+    return None
+
+
+def _extract_byref_scalar(raw: Any) -> float | None:
+    """Extract a single float from ``GetLengthAtParam`` ByRef tuple or scalar return."""
+    if isinstance(raw, (int, float)):
+        return float(raw)
+    if isinstance(raw, (list, tuple)):
+        for item in reversed(raw):
+            if isinstance(item, (int, float)):
+                return float(item)
+    return None
+
+
 def _read_face_outward_normal(face: Any, point_cm: list[float] | None = None) -> list[float] | None:
-    """Read a face's outward unit normal, accounting for ``Face.IsParamReversed``."""
+    """Read a face's outward unit normal, accounting for COM ByRef signatures and ``Face.IsParamReversed``."""
     evaluator = getattr(face, "Evaluator", None)
     if evaluator is not None and point_cm is not None:
         get_normal_at = getattr(evaluator, "GetNormalAtPoint", None)
         if callable(get_normal_at):
-            try:
-                raw = get_normal_at(point_cm)
-                unit = _normalize_vector(raw)
-                if unit is not None:
-                    return unit
-            except Exception:
-                pass
+            # TypeLib signature: GetNormalAtPoint(Points, ByRef Normals); also accept 1-arg test mocks.
+            for call_args in ((point_cm, []), (point_cm,)):
+                try:
+                    raw = get_normal_at(*call_args)
+                    vec = _extract_byref_vector(raw, dims=3)
+                    unit = _normalize_vector(vec if vec is not None else raw)
+                    if unit is not None:
+                        return unit
+                except Exception:
+                    continue
 
     geom = getattr(face, "Geometry", None)
     if geom is not None:
@@ -544,41 +588,62 @@ def describe_edge_topology(
         max_param: float | None = None
         get_extents = getattr(evaluator, "GetParamExtents", None)
         if callable(get_extents):
-            try:
-                extents = get_extents()
-                if isinstance(extents, (list, tuple)) and len(extents) >= 2:
-                    min_param, max_param = float(extents[0]), float(extents[1])
-            except Exception as exc:
-                errors.append(f"Failed to read GetParamExtents: {exc}")
+            last_ext_exc: Exception | None = None
+            for call_args in ((0.0, 0.0), ()):
+                try:
+                    extents = get_extents(*call_args)
+                    pair = _extract_byref_pair(extents)
+                    if pair is not None:
+                        min_param, max_param = pair
+                        last_ext_exc = None
+                        break
+                except Exception as exc:
+                    last_ext_exc = exc
+            if last_ext_exc is not None and min_param is None:
+                errors.append(f"Failed to read GetParamExtents: {last_ext_exc}")
 
         if min_param is not None and max_param is not None and max_param > min_param:
             get_len = getattr(evaluator, "GetLengthAtParam", None)
             if callable(get_len):
-                try:
-                    raw_len = get_len(min_param, max_param)
-                    length_mm = _safe_positive_mm(raw_len)
-                except Exception as exc:
-                    errors.append(f"Failed to read GetLengthAtParam: {exc}")
+                last_len_exc: Exception | None = None
+                for call_args in ((min_param, max_param, 0.0), (min_param, max_param)):
+                    try:
+                        raw_len = get_len(*call_args)
+                        scalar_len = _extract_byref_scalar(raw_len)
+                        length_mm = _safe_positive_mm(scalar_len if scalar_len is not None else raw_len)
+                        if length_mm is not None:
+                            last_len_exc = None
+                            break
+                    except Exception as exc:
+                        last_len_exc = exc
+                if last_len_exc is not None and length_mm is None:
+                    errors.append(f"Failed to read GetLengthAtParam: {last_len_exc}")
 
             mid_param = (min_param + max_param) / 2.0
             get_pt = getattr(evaluator, "GetPointAtParam", None)
             if callable(get_pt):
-                try:
-                    raw_pt = get_pt([mid_param])
-                    if isinstance(raw_pt, (list, tuple)) and len(raw_pt) >= 3:
-                        mid_mm = _point_obj_to_mm(raw_pt[:3])
-                except Exception:
-                    pass
+                for call_args in (([mid_param], []), ([mid_param],)):
+                    try:
+                        raw_pt = get_pt(*call_args)
+                        pt_vec = _extract_byref_vector(raw_pt, dims=3)
+                        if pt_vec is not None:
+                            mid_mm = _point_obj_to_mm(pt_vec)
+                            break
+                    except Exception:
+                        continue
 
             if is_line:
                 get_tan = getattr(evaluator, "GetTangent", None)
                 if callable(get_tan):
-                    try:
-                        raw_tan = get_tan([mid_param])
-                        if isinstance(raw_tan, (list, tuple)) and len(raw_tan) >= 3:
-                            direction = _normalize_vector(raw_tan[:3])
-                    except Exception:
-                        pass
+                    for call_args in (([mid_param], []), ([mid_param],)):
+                        try:
+                            raw_tan = get_tan(*call_args)
+                            tan_vec = _extract_byref_vector(raw_tan, dims=3)
+                            if tan_vec is not None:
+                                direction = _normalize_vector(tan_vec)
+                                break
+                        except Exception:
+                            continue
 
     # Inspect Edge.Geometry (LineSegment, Circle, Arc3d, etc.)
     geom = getattr(edge, "Geometry", None)

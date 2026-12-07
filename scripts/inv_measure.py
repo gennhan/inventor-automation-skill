@@ -737,6 +737,60 @@ def _axis_distance_mm(
     return math.sqrt(sum(c * c for c in perp))
 
 
+def _is_owned_by_hole_feature(face: Any) -> bool:
+    """Return True when *face* is created by a native Inventor ``HoleFeature``."""
+    try:
+        feat = getattr(face, "CreatedByFeature", None)
+        if feat is None:
+            return False
+        ftype = getattr(feat, "Type", None)
+        if ftype is not None:
+            try:
+                if int(ftype) in (83912192, 83958784):  # kHoleFeatureObject / kHoleFeatureProxyObject
+                    return True
+            except (TypeError, ValueError):
+                pass
+        if getattr(feat, "HoleDiameter", None) is not None or getattr(feat, "HoleType", None) is not None:
+            return True
+    except Exception:
+        return False
+    return False
+
+
+def _probe_cylinder_internal_via_body(
+    face: Any,
+    point_mm: Sequence[float],
+    r_unit: Sequence[float],
+    radius_mm: float | None,
+) -> bool | None:
+    """Use ``SurfaceBody.IsPointInside`` to distinguish internal hole vs external boss.
+
+    Stepping radially outward from ``PointOnFace`` along ``+r_unit`` enters solid material
+    for an internal hole and leaves solid material for an external boss.
+    """
+    body = getattr(face, "Parent", None)
+    is_inside_fn = getattr(body, "IsPointInside", None) if body is not None else None
+    if not callable(is_inside_fn):
+        return None
+    eps_mm = min(float(radius_mm) * 0.1, 0.1) if (radius_mm and radius_mm > 0.0) else 0.05
+    p_out_cm = [mm_to_cm(float(point_mm[i]) + eps_mm * float(r_unit[i])) for i in range(3)]
+    p_in_cm = [mm_to_cm(float(point_mm[i]) - eps_mm * float(r_unit[i])) for i in range(3)]
+    try:
+        out_inside = bool(is_inside_fn(p_out_cm, False))
+        in_inside = bool(is_inside_fn(p_in_cm, False))
+    except Exception:
+        try:
+            out_inside = bool(is_inside_fn(p_out_cm))
+            in_inside = bool(is_inside_fn(p_in_cm))
+        except Exception:
+            return None
+    if out_inside and not in_inside:
+        return True
+    if in_inside and not out_inside:
+        return False
+    return None
+
+
 def _classify_cylinder_internal(
     face: Any,
     face_desc: Mapping[str, Any],
@@ -747,25 +801,37 @@ def _classify_cylinder_internal(
     1. Outward face normal vs radial vector from cylinder axis to PointOnFace:
        ``dot(normal, radial) < 0`` => normal points inward toward axis => internal hole.
        ``dot(normal, radial) > 0`` => normal points outward away from axis => external boss.
-    2. Fallback to Inventor ``Face.IsParamReversed`` (cylinder surface parametric normal
-       points radially outward, so ``IsParamReversed=True`` indicates an internal hole).
+    2. Native ``HoleFeature`` ownership (``CreatedByFeature`` is ``kHoleFeatureObject``).
+    3. ``SurfaceBody.IsPointInside`` radial offset probe at ``PointOnFace ± eps * r_unit``.
+    4. Fallback to Inventor ``Face.IsParamReversed``.
     """
     normal = face_desc.get("normal")
     base = face_desc.get("base_point_mm")
     axis = face_desc.get("axis")
     point = face_desc.get("centroid_mm")
+    radius_mm = face_desc.get("radius_mm")
 
-    if normal is not None and base is not None and axis is not None and point is not None:
+    r_unit: list[float] | None = None
+    if base is not None and axis is not None and point is not None:
         u = _unit_vec(axis)
         if u is not None:
             v = [float(point[i]) - float(base[i]) for i in range(3)]
             axial_proj = sum(v[i] * u[i] for i in range(3))
             radial = [v[i] - axial_proj * u[i] for i in range(3)]
             r_unit = _unit_vec(radial)
-            if r_unit is not None:
-                dot_val = sum(float(normal[i]) * r_unit[i] for i in range(3))
-                if abs(dot_val) > 1e-4:
-                    return (dot_val < 0.0), "outward_normal_vs_radial"
+
+    if normal is not None and r_unit is not None:
+        dot_val = sum(float(normal[i]) * r_unit[i] for i in range(3))
+        if abs(dot_val) > 1e-4:
+            return (dot_val < 0.0), "outward_normal_vs_radial"
+
+    if _is_owned_by_hole_feature(face):
+        return True, "hole_feature_owner"
+
+    if point is not None and r_unit is not None:
+        probe_res = _probe_cylinder_internal_via_body(face, point, r_unit, radius_mm)
+        if probe_res is not None:
+            return probe_res, "body_is_point_inside"
 
     is_rev = bool(getattr(face, "IsParamReversed", False))
     return is_rev, "is_param_reversed"

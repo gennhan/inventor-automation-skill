@@ -452,6 +452,40 @@ def inspect_drawing_structure_mm(
         fcf_count = int(getattr(fcf_col, "Count", 0)) if fcf_col is not None else 0
         surf_col = getattr(sh, "SurfaceTextureSymbols", None)
         surf_count = int(getattr(surf_col, "Count", 0)) if surf_col is not None else 0
+        surface_textures: list[dict[str, Any]] = []
+        if surf_col is not None:
+            for st_idx, st_sym in iter_com_collection(surf_col):
+                pos_obj = getattr(st_sym, "Position", None)
+                if pos_obj is None:
+                    leader = getattr(st_sym, "Leader", None)
+                    nodes = getattr(leader, "AllNodes", None) if leader is not None else None
+                    if nodes is not None and int(getattr(nodes, "Count", 0) or 0) > 0:
+                        first_node = get_com_item(nodes, 1)
+                        pos_obj = getattr(first_node, "Position", None)
+                px_mm = round(cm_to_mm(float(pos_obj.X)), 4) if (pos_obj is not None and hasattr(pos_obj, "X")) else None
+                py_mm = round(cm_to_mm(float(pos_obj.Y)), 4) if (pos_obj is not None and hasattr(pos_obj, "Y")) else None
+                is_majority = bool(getattr(st_sym, "Majority", False))
+                max_rough = _safe_str(getattr(st_sym, "MaximumRoughness", ""))
+                st_box_mm: dict[str, float] | None = None
+                if px_mm is not None and py_mm is not None:
+                    # Conservative STV B03 symbol envelope around anchor point (mm):
+                    # majority symbols include trailing '(√)' (~28 mm width, ~12 mm height).
+                    right_span = 28.0 if is_majority else 12.0
+                    st_box_mm = {
+                        "left": round(px_mm - 4.0, 4),
+                        "bottom": round(py_mm - 2.0, 4),
+                        "right": round(px_mm + right_span, 4),
+                        "top": round(py_mm + 12.0, 4),
+                    }
+                surface_textures.append(
+                    {
+                        "index": st_idx,
+                        "majority": is_majority,
+                        "maximum_roughness": max_rough,
+                        "position_mm": [px_mm, py_mm] if (px_mm is not None and py_mm is not None) else None,
+                        "box_mm": st_box_mm,
+                    }
+                )
 
         sheets_data.append(
             {
@@ -471,6 +505,7 @@ def inspect_drawing_structure_mm(
                 "balloon_count": balloon_count,
                 "fcf_count": fcf_count,
                 "surface_texture_count": surf_count,
+                "surface_textures": surface_textures,
             }
         )
 
@@ -1045,6 +1080,52 @@ def evaluate_drawing_review(
                         sheet=sname,
                     )
 
+        # 4b. Surface texture symbol (Ra/Rz) KV-border & view collision checks (STV B03 §5)
+        for st_item in list(sh.get("surface_textures") or []):
+            st_idx = st_item.get("index", 1)
+            st_box = st_item.get("box_mm")
+            if not st_box:
+                continue
+            if border_box:
+                eps = 0.25
+                st_edges: list[str] = []
+                if float(st_box["left"]) < float(border_box["left"]) - eps:
+                    st_edges.append("left")
+                if float(st_box["right"]) > float(border_box["right"]) + eps:
+                    st_edges.append("right")
+                if float(st_box["bottom"]) < float(border_box["bottom"]) - eps:
+                    st_edges.append("bottom")
+                if float(st_box["top"]) > float(border_box["top"]) + eps:
+                    st_edges.append("top")
+                if st_edges:
+                    layout_collision_count += 1
+                    add_issue(
+                        "DRAWING_SURFACE_TEXTURE_BORDER_VIOLATION",
+                        "warn",
+                        "layout",
+                        "C10 E3 / B03 §5",
+                        f"Sheet '{sname}': surface texture symbol #{st_idx} crosses KV border on edge(s): {', '.join(st_edges)}.",
+                        10,
+                        sheet=sname,
+                        symbol_index=st_idx,
+                        edges=st_edges,
+                    )
+            for v in views:
+                overlaps, area = _boxes_overlap_mm(st_box, v.get("box_mm"), clearance_mm=0.0)
+                if overlaps:
+                    layout_collision_count += 1
+                    add_issue(
+                        "DRAWING_SURFACE_TEXTURE_VIEW_OVERLAP",
+                        "warn",
+                        "layout",
+                        "C10 E3 / B03 §5",
+                        f"Sheet '{sname}': surface texture symbol #{st_idx} overlaps view '{v.get('name', '')}' ({area} mm^2).",
+                        8,
+                        sheet=sname,
+                        symbol_index=st_idx,
+                        view=v.get("name"),
+                    )
+
         # 5. Parts-list overlap checks
         for pi, pl in enumerate(plists):
             pbox = pl.get("box_mm")
@@ -1454,6 +1535,10 @@ def review_drawing(
             dpi=dpi,
             workspace_root=workspace_root,
         )
+        if render_pdf_pngs and resolved_out_dir is None:
+            pdf_audit.setdefault("warnings", []).append(
+                "render_pdf_pngs=True was requested without output_dir; PDF page PNGs were not rendered."
+            )
 
     report = evaluate_drawing_review(
         normalized_structure,

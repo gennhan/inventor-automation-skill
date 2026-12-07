@@ -934,6 +934,16 @@ def create_drawing_from_template(
         bool(create_visible),
     )
 
+    activated_new_document = False
+    if create_visible:
+        doc_activate_fn = getattr(drawing_doc, "Activate", None)
+        if callable(doc_activate_fn):
+            try:
+                doc_activate_fn()
+                activated_new_document = True
+            except Exception as exc:
+                warnings.append(f"Failed to activate newly created drawing document: {exc}")
+
     target_sheet, preset_matched = _match_preset_sheet(drawing_doc, canonical_preset)
     if not preset_matched:
         warnings.append(
@@ -1017,10 +1027,28 @@ def create_drawing_from_template(
     raw_w_cm = getattr(target_sheet, "Width", None)
     raw_h_cm = getattr(target_sheet, "Height", None)
 
+    if create_visible:
+        doc_activate_fn = getattr(drawing_doc, "Activate", None)
+        if callable(doc_activate_fn):
+            try:
+                doc_activate_fn()
+                activated_new_document = True
+            except Exception:
+                pass
+        active_after = getattr(app, "ActiveDocument", None)
+        if active_after is not None and active_after is not drawing_doc:
+            active_name = str(getattr(active_after, "FullFileName", "") or getattr(active_after, "DisplayName", ""))
+            new_name = str(getattr(drawing_doc, "FullFileName", "") or getattr(drawing_doc, "DisplayName", ""))
+            if active_name != new_name:
+                warnings.append(
+                    f"Newly created drawing '{new_name}' did not become ActiveDocument (still '{active_name}')."
+                )
+
     result = {
         "ok": True,
         "status": "pass" if not warnings else "warn",
         "template": tpl_info,
+        "activated_new_document": activated_new_document,
         "sheet_preset": canonical_preset,
         "preset_matched": preset_matched,
         "active_sheet_name": str(getattr(target_sheet, "Name", "") or ""),
@@ -1715,9 +1743,27 @@ def _auto_layout_standard_views_internal(
     dimension_margin_mm: float = 15.0,
     include_yckt_zone: bool = True,
     auto_name_sheet: bool = True,
+    allow_existing_views: bool = False,
     drawing_doc: Any = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Internal helper returning ``(view_handles_by_role, json_result_dict)``."""
+    existing_views_col = getattr(sheet, "DrawingViews", None)
+    existing_view_count = int(getattr(existing_views_col, "Count", 0) or 0) if existing_views_col is not None else 0
+    if existing_view_count > 0 and not allow_existing_views:
+        sheet_label = str(getattr(sheet, "Name", "") or "")
+        return {}, {
+            "ok": False,
+            "status": "blocked",
+            "error_code": "SHEET_ALREADY_HAS_VIEWS",
+            "existing_view_count": existing_view_count,
+            "error": (
+                f"Sheet '{sheet_label}' already contains {existing_view_count} drawing view(s). "
+                "Refusing to overlay duplicate standard views on top of existing views; "
+                "activate a blank sheet/drawing or pass allow_existing_views=True explicitly."
+            ),
+            "views": [],
+        }
+
     inferred_paper, inferred_orient = _infer_sheet_paper_and_orientation(sheet, sheet_preset)
     effective_paper = paper_size or inferred_paper
     effective_orient = orientation or inferred_orient
@@ -1863,6 +1909,7 @@ def auto_layout_standard_views(
     dimension_margin_mm: float = 15.0,
     include_yckt_zone: bool = True,
     auto_name_sheet: bool = True,
+    allow_existing_views: bool = False,
     drawing_doc: Any = None,
 ) -> dict[str, Any]:
     """Create standard First-Angle orthographic views (+ optional Iso) with scale fitting & titleblock avoidance."""
@@ -1888,6 +1935,7 @@ def auto_layout_standard_views(
         dimension_margin_mm=dimension_margin_mm,
         include_yckt_zone=include_yckt_zone,
         auto_name_sheet=auto_name_sheet,
+        allow_existing_views=allow_existing_views,
         drawing_doc=drawing_doc,
     )
     return result
@@ -1906,15 +1954,38 @@ def _is_isometric_view(view: Any) -> bool:
     return "iso" in name
 
 
-def _iter_target_views(sheet: Any, views: Sequence[Any] | None = None, *, skip_iso: bool = True) -> list[Any]:
-    if views is not None:
-        raw = list(views)
+def _is_section_view(view: Any) -> bool:
+    vtype = getattr(view, "ViewType", None)
+    if vtype is not None:
+        try:
+            if int(vtype) == int(DrawingViewTypeEnum.kSectionDrawingViewType):
+                return True
+        except (TypeError, ValueError):
+            pass
+    return False
+
+
+def _iter_target_views(
+    sheet: Any,
+    views: Sequence[Any] | None = None,
+    *,
+    skip_iso: bool = True,
+    skip_section: bool = False,
+) -> list[Any]:
+    explicit = views is not None
+    if explicit:
+        raw = list(views or [])
     else:
         col = getattr(sheet, "DrawingViews", None)
         raw = [v for _idx, v in iter_com_collection(col)] if col is not None else []
-    if skip_iso:
-        return [v for v in raw if not _is_isometric_view(v)]
-    return raw
+    filtered: list[Any] = []
+    for v in raw:
+        if skip_iso and _is_isometric_view(v):
+            continue
+        if skip_section and not explicit and _is_section_view(v):
+            continue
+        filtered.append(v)
+    return filtered
 
 
 _CIRCULAR_CURVE_TYPES: frozenset[int] = frozenset(
@@ -2023,15 +2094,45 @@ def _is_visible_drawing_curve(curve: Any) -> bool:
     return False
 
 
-def _resolve_multi_hole_feature_key(curve: Any) -> str | None:
-    """Return a deduplication key if *curve* belongs to a multi-hole native HoleFeature."""
+def _extract_drawing_note_text(note: Any) -> str:
+    """Safely extract plain text from a DrawingNote / HoleThreadNote (unwrapping ``DimensionText`` COM objects)."""
+    if note is None:
+        return ""
+    raw_text = getattr(note, "Text", None)
+    text_candidate: str = ""
+    if isinstance(raw_text, str):
+        text_candidate = raw_text
+    elif raw_text is not None:
+        inner = getattr(raw_text, "Text", None)
+        if isinstance(inner, str) and inner.strip():
+            text_candidate = inner
+        else:
+            fmt_inner = getattr(raw_text, "FormattedText", None)
+            if isinstance(fmt_inner, str) and fmt_inner.strip():
+                text_candidate = fmt_inner
+    if not text_candidate or text_candidate.startswith("<COMObject"):
+        for fallback_attr in ("FormattedHoleThreadNote", "FormattedText"):
+            val = getattr(note, fallback_attr, None)
+            if isinstance(val, str) and val.strip() and not val.startswith("<COMObject"):
+                text_candidate = val
+                break
+    if text_candidate.startswith("<COMObject"):
+        return ""
+    # Strip Inventor XML tags such as <StyleOverride>, <HoleProperty>, <Br/>
+    cleaned = re.sub(r"<Br\s*/?>", " ", text_candidate, flags=re.IGNORECASE)
+    cleaned = re.sub(r"<[^>]+>", "", cleaned)
+    return " ".join(cleaned.split()).strip()
+
+
+def _resolve_hole_feature_info(curve: Any) -> tuple[str | None, int, float | None]:
+    """Return ``(feature_key, hole_count, diameter_mm)`` when *curve* belongs to a native ``HoleFeature``."""
     try:
         model_geom = getattr(curve, "ModelGeometry", None)
         if model_geom is None:
-            return None
+            return None, 1, None
         faces = getattr(model_geom, "Faces", None)
         if faces is None or not _is_com_collection(faces):
-            return None
+            return None, 1, None
         for _fidx, face in iter_com_collection(faces):
             feat = getattr(face, "CreatedByFeature", None)
             if feat is None:
@@ -2040,11 +2141,106 @@ def _resolve_multi_hole_feature_key(curve: Any) -> str | None:
             if raw_type is None or int(raw_type) != int(ObjectTypeEnum.kHoleFeatureObject):
                 continue
             hc_pts = getattr(feat, "HoleCenterPoints", None)
-            if hc_pts is not None and int(getattr(hc_pts, "Count", 0) or 0) > 1:
-                return str(getattr(feat, "Name", "") or id(feat))
+            hole_count = int(getattr(hc_pts, "Count", 1) or 1) if hc_pts is not None else 1
+            hole_dia_mm: float | None = None
+            hd_param = getattr(feat, "HoleDiameter", None)
+            if hd_param is not None:
+                try:
+                    raw_val = getattr(hd_param, "Value", None)
+                    if raw_val is not None:
+                        hole_dia_mm = round(cm_to_mm(float(raw_val)), 4)
+                except Exception:
+                    hole_dia_mm = None
+            feat_key = str(getattr(feat, "Name", "") or id(feat)) if hole_count > 1 else None
+            return feat_key, max(1, hole_count), hole_dia_mm
     except Exception:
-        return None
-    return None
+        return None, 1, None
+    return None, 1, None
+
+
+def _resolve_multi_hole_feature_key(curve: Any) -> str | None:
+    """Return a deduplication key if *curve* belongs to a multi-hole native HoleFeature."""
+    feat_key, hole_count, _dia = _resolve_hole_feature_info(curve)
+    return feat_key if hole_count > 1 else None
+
+
+def _apply_hole_quantity_prefix(note: Any, hole_count: int) -> bool:
+    """Ensure multi-hole ``HoleThreadNote`` displays its quantity prefix (e.g. ``4x``)."""
+    if hole_count <= 1 or note is None:
+        return False
+    try:
+        # HoleNoteQuantityEnum.kNumberOfHolesInFeature = 83969 (TypeLib-verified)
+        if hasattr(note, "QuantityDefinition"):
+            try:
+                note.QuantityDefinition = 83969
+            except Exception:
+                pass
+        plain = _extract_drawing_note_text(note)
+        if re.match(rf"^\s*{hole_count}\s*[xX\u00d7]", plain):
+            return True
+        fmt = getattr(note, "FormattedHoleThreadNote", None)
+        if isinstance(fmt, str) and fmt.strip():
+            if "<QTYNOTE" not in fmt.upper() and not re.match(rf"^\s*{hole_count}\s*[xX\u00d7]", fmt):
+                try:
+                    note.FormattedHoleThreadNote = f"{hole_count}x {fmt}"
+                    return True
+                except Exception:
+                    return False
+    except Exception:
+        return False
+    return False
+
+
+def _deduplicate_retrieved_hole_dimensions(
+    sheet: Any,
+    hole_diameters_mm: set[float],
+    hole_feature_names: set[str],
+) -> int:
+    """Delete retrieved diameter dimensions duplicated by ``HoleThreadNotes`` on the same sheet."""
+    if not hole_diameters_mm and not hole_feature_names:
+        return 0
+    drawing_dims = getattr(sheet, "DrawingDimensions", None)
+    general_dims = getattr(drawing_dims, "GeneralDimensions", None) if drawing_dims is not None else None
+    if general_dims is None or not _is_com_collection(general_dims):
+        return 0
+
+    to_delete: list[Any] = []
+    for _idx, dim in iter_com_collection(general_dims):
+        try:
+            # Check 1: dimension retrieved directly from a HoleFeature
+            retrieved_from = getattr(dim, "RetrievedFrom", None)
+            if retrieved_from is not None:
+                rf_parent = getattr(retrieved_from, "Parent", None)
+                rf_name = str(getattr(rf_parent, "Name", "") or "")
+                rf_type = getattr(rf_parent, "Type", None)
+                if (
+                    rf_name in hole_feature_names
+                    or (rf_type is not None and int(rf_type) == int(ObjectTypeEnum.kHoleFeatureObject))
+                ):
+                    to_delete.append(dim)
+                    continue
+
+            # Check 2: diameter dimension text matching Ø<d> / n<d> (AIGDT diameter glyph)
+            dim_text = _extract_drawing_note_text(dim)
+            m = re.match(r"^\s*(?:[\u00d8\u2300]|n|P)\s*(\d+(?:[.,]\d+)?)\s*$", dim_text)
+            if m:
+                val_mm = float(m.group(1).replace(",", "."))
+                if any(abs(val_mm - hd) <= 0.05 for hd in hole_diameters_mm):
+                    to_delete.append(dim)
+                    continue
+        except Exception:
+            continue
+
+    removed = 0
+    for dim in to_delete:
+        delete_fn = getattr(dim, "Delete", None)
+        if callable(delete_fn):
+            try:
+                delete_fn()
+                removed += 1
+            except Exception:
+                continue
+    return removed
 
 
 def _curve_line_endpoints_cm(curve: Any) -> tuple[tuple[float, float], tuple[float, float]] | None:
@@ -2197,25 +2393,110 @@ def add_centermarks_and_centerlines(
     }
 
 
+def _normalize_dimension_signature(dim: Any) -> tuple[str, str, bool]:
+    """Return ``(dim_kind_key, normalized_text, is_vertical_linear)`` for duplicate detection."""
+    raw_text = _extract_drawing_note_text(dim)
+    norm_text = re.sub(r"\s+", " ", raw_text).strip().lower()
+    norm_text = norm_text.replace(",", ".")
+    norm_text = re.sub(r"^(?:[\u00d8\u2300]|n|p)\s*(\d)", r"dia:\1", norm_text)
+
+    dim_type_attr = getattr(dim, "DimensionType", None)
+    obj_type_attr = getattr(dim, "Type", None)
+    kind_parts: list[str] = []
+    is_vertical = False
+    if dim_type_attr is not None:
+        try:
+            dt_int = int(dim_type_attr)
+            kind_parts.append(f"dt:{dt_int}")
+            # DimensionTypeEnum.kVerticalDimensionType == 60163
+            if dt_int == 60163:
+                is_vertical = True
+        except (TypeError, ValueError):
+            kind_parts.append(f"dt:{dim_type_attr}")
+    if obj_type_attr is not None:
+        kind_parts.append(f"ot:{obj_type_attr}")
+    if not kind_parts:
+        kind_parts.append(type(dim).__name__)
+
+    return ("|".join(kind_parts), norm_text, is_vertical)
+
+
+def _sheet_inner_border_bounds_mm(sheet: Any) -> tuple[float, float, float, float] | None:
+    """Return ``(left, bottom, right, top)`` in mm for the KV border (or sheet minus 5 mm)."""
+    border = getattr(sheet, "Border", None)
+    rb = getattr(border, "RangeBox", None) if border is not None else None
+    if rb is not None:
+        try:
+            return (
+                cm_to_mm(float(rb.MinPoint.X)),
+                cm_to_mm(float(rb.MinPoint.Y)),
+                cm_to_mm(float(rb.MaxPoint.X)),
+                cm_to_mm(float(rb.MaxPoint.Y)),
+            )
+        except Exception:
+            pass
+    w_cm = getattr(sheet, "Width", None)
+    h_cm = getattr(sheet, "Height", None)
+    if w_cm is not None and h_cm is not None:
+        try:
+            return (20.0, 5.0, cm_to_mm(float(w_cm)) - 5.0, cm_to_mm(float(h_cm)) - 5.0)
+        except Exception:
+            pass
+    return None
+
+
+def _is_dimension_outside_border(dim: Any, border_mm: tuple[float, float, float, float]) -> bool:
+    """Return True when a retrieved dimension's text anchor overflows the sheet KV border."""
+    b_left, b_bottom, b_right, b_top = border_mm
+    text_obj = getattr(dim, "Text", None)
+    origin = getattr(text_obj, "Origin", None) if text_obj is not None else None
+    if origin is None:
+        return False
+    try:
+        tx_mm = cm_to_mm(float(origin.X))
+        ty_mm = cm_to_mm(float(origin.Y))
+        return tx_mm < b_left or tx_mm > b_right or ty_mm < b_bottom or ty_mm > b_top
+    except Exception:
+        return False
+
+
 def retrieve_model_dimensions(
     app: Any,
     sheet: Any,
     views: Sequence[Any] | None = None,
     *,
     arrange: bool = True,
+    deduplicate: bool = True,
+    prune_border_overflow: bool = True,
+    skip_section_views: bool = False,
     drawing_doc: Any = None,
 ) -> dict[str, Any]:
-    """Retrieve model dimensions onto orthographic drawing views and optionally arrange them."""
+    """Retrieve model dimensions onto orthographic views with deduplication, border pruning, and Arrange."""
     doc_owner = drawing_doc or getattr(sheet, "Parent", None)
-    target_views = _iter_target_views(sheet, views, skip_iso=True)
+    target_views = _iter_target_views(sheet, views, skip_iso=True, skip_section=skip_section_views)
 
+    raw_retrieved = 0
     total_retrieved = 0
+    deduplicated_count = 0
+    border_pruned_count = 0
     arranged = False
     per_view: list[dict[str, Any]] = []
     errors: list[str] = []
 
+    def _arrange_dims(drawing_dims: Any, dims_list: list[Any]) -> bool:
+        if not (arrange and dims_list and callable(getattr(drawing_dims, "Arrange", None))):
+            return False
+        transient = getattr(app, "TransientObjects", None)
+        if transient is not None and callable(getattr(transient, "CreateObjectCollection", None)):
+            col = transient.CreateObjectCollection()
+            for dim_obj in dims_list:
+                col.Add(dim_obj)
+            drawing_dims.Arrange(col)
+            return True
+        return False
+
     def _apply() -> None:
-        nonlocal total_retrieved, arranged
+        nonlocal raw_retrieved, total_retrieved, deduplicated_count, border_pruned_count, arranged
         drawing_dims = getattr(sheet, "DrawingDimensions", None)
         if drawing_dims is None:
             raise RuntimeError("Sheet.DrawingDimensions is unavailable.")
@@ -2223,42 +2504,129 @@ def retrieve_model_dimensions(
         if general_dims is None:
             raise RuntimeError("Sheet.DrawingDimensions.GeneralDimensions is unavailable.")
 
-        all_retrieved_objs: list[Any] = []
+        surviving_objs: list[Any] = []
+        sheet_vertical_values: set[str] = set()
+
         for view in target_views:
             v_name = str(getattr(view, "Name", "") or "")
+            v_raw = 0
+            v_kept = 0
+            v_dedup = 0
+            seen_in_view: set[tuple[str, str]] = set()
             try:
                 retrieved = general_dims.Retrieve(view)
                 count = int(getattr(retrieved, "Count", 0)) if retrieved is not None else 0
+                v_raw = count
+                raw_retrieved += count
                 if retrieved is not None and count > 0:
-                    for _idx, d in iter_com_collection(retrieved):
-                        all_retrieved_objs.append(d)
-                total_retrieved += count
-                per_view.append({"view": v_name, "retrieved_count": count})
+                    view_dims = [d for _idx, d in iter_com_collection(retrieved)]
+                    for d in view_dims:
+                        if deduplicate:
+                            kind_key, norm_text, is_vert = _normalize_dimension_signature(d)
+                            sig = (kind_key, norm_text)
+                            is_dup = bool(norm_text) and (
+                                sig in seen_in_view
+                                or (is_vert and norm_text in sheet_vertical_values)
+                            )
+                            if is_dup:
+                                del_fn = getattr(d, "Delete", None)
+                                if callable(del_fn):
+                                    try:
+                                        del_fn()
+                                        v_dedup += 1
+                                        deduplicated_count += 1
+                                        continue
+                                    except Exception:
+                                        pass
+                            if norm_text:
+                                seen_in_view.add(sig)
+                                if is_vert:
+                                    sheet_vertical_values.add(norm_text)
+                        surviving_objs.append(d)
+                        v_kept += 1
+                total_retrieved += v_kept
+                per_view.append(
+                    {
+                        "view": v_name,
+                        "retrieved_count": v_kept,
+                        "raw_retrieved_count": v_raw,
+                        "deduplicated_count": v_dedup,
+                    }
+                )
             except Exception as exc:
                 errors.append(f"RetrieveDimensions on view '{v_name}' failed: {exc}")
                 per_view.append({"view": v_name, "retrieved_count": 0, "error": str(exc)})
 
-        if arrange and all_retrieved_objs and callable(getattr(drawing_dims, "Arrange", None)):
-            try:
-                transient = getattr(app, "TransientObjects", None)
-                if transient is not None and callable(getattr(transient, "CreateObjectCollection", None)):
-                    col = transient.CreateObjectCollection()
-                    for dim_obj in all_retrieved_objs:
-                        col.Add(dim_obj)
-                    drawing_dims.Arrange(col)
-                    arranged = True
-            except Exception as exc:
-                errors.append(f"DrawingDimensions.Arrange failed: {exc}")
+        try:
+            arranged = _arrange_dims(drawing_dims, surviving_objs)
+        except Exception as exc:
+            errors.append(f"DrawingDimensions.Arrange failed: {exc}")
+
+        if prune_border_overflow and surviving_objs:
+            border_mm = _sheet_inner_border_bounds_mm(sheet)
+            if border_mm is not None:
+                in_bounds_objs: list[Any] = []
+                for d in surviving_objs:
+                    if _is_dimension_outside_border(d, border_mm):
+                        del_fn = getattr(d, "Delete", None)
+                        if callable(del_fn):
+                            try:
+                                del_fn()
+                                border_pruned_count += 1
+                                total_retrieved = max(0, total_retrieved - 1)
+                                continue
+                            except Exception:
+                                pass
+                    in_bounds_objs.append(d)
+                if border_pruned_count > 0 and in_bounds_objs:
+                    try:
+                        arranged = _arrange_dims(drawing_dims, in_bounds_objs) or arranged
+                    except Exception:
+                        pass
 
     _run_in_transaction(app, doc_owner, "Retrieve Model Dimensions", _apply)
 
     return {
         "ok": len(errors) == 0,
         "retrieved_count": total_retrieved,
+        "raw_retrieved_count": raw_retrieved,
+        "deduplicated_count": deduplicated_count,
+        "border_pruned_count": border_pruned_count,
         "arranged": arranged,
         "views": per_view,
         "errors": errors,
     }
+
+
+def _select_staggered_note_position_mm(
+    cx_mm: float,
+    cy_mm: float,
+    ox_mm: float,
+    oy_mm: float,
+    placed_positions: Sequence[tuple[float, float]],
+    *,
+    min_dx_mm: float = 36.0,
+    min_dy_mm: float = 14.0,
+) -> tuple[float, float]:
+    """Choose a non-overlapping leader-note anchor position around ``(cx_mm, cy_mm)``."""
+    candidates: list[tuple[float, float]] = [
+        (cx_mm + ox_mm, cy_mm + oy_mm),
+        (cx_mm - ox_mm - 20.0, cy_mm + oy_mm),
+        (cx_mm + ox_mm, cy_mm - oy_mm - 6.0),
+        (cx_mm - ox_mm - 20.0, cy_mm - oy_mm - 6.0),
+    ]
+    for step in range(1, 6):
+        candidates.append((cx_mm + ox_mm, cy_mm + oy_mm + step * min_dy_mm))
+        candidates.append((cx_mm - ox_mm - 20.0, cy_mm + oy_mm + step * min_dy_mm))
+        candidates.append((cx_mm + ox_mm, cy_mm - oy_mm - 6.0 - step * min_dy_mm))
+
+    for cand_x, cand_y in candidates:
+        if not any(
+            abs(cand_x - px) < min_dx_mm and abs(cand_y - py) < min_dy_mm
+            for px, py in placed_positions
+        ):
+            return cand_x, cand_y
+    return cx_mm + ox_mm, cy_mm + oy_mm + len(placed_positions) * min_dy_mm
 
 
 def add_hole_and_thread_notes(
@@ -2268,26 +2636,39 @@ def add_hole_and_thread_notes(
     *,
     offset_mm: Sequence[float] = (12.0, 12.0),
     linear_diameter_type: bool = False,
+    include_hole_quantity: bool = True,
+    deduplicate_hole_dimensions: bool = True,
+    deduplicate_across_sheet: bool = True,
+    skip_section_views: bool = True,
     drawing_doc: Any = None,
 ) -> dict[str, Any]:
     """Add native Inventor ``HoleThreadNotes`` onto hole and thread curves (all ``mm`` -> ``cm``)."""
     doc_owner = drawing_doc or getattr(sheet, "Parent", None)
-    target_views = _iter_target_views(sheet, views, skip_iso=True)
+    target_views = _iter_target_views(sheet, views, skip_iso=True, skip_section=skip_section_views)
     ox_mm, oy_mm = float(offset_mm[0]), float(offset_mm[1])
 
     notes_added: list[dict[str, Any]] = []
     errors: list[str] = []
+    hole_diameters_mm: set[float] = set()
+    hole_feature_names: set[str] = set()
+    deduplicated_dims_count = 0
+    deduplicated_notes_count = 0
 
     def _apply() -> None:
+        nonlocal deduplicated_dims_count, deduplicated_notes_count
         drawing_notes = getattr(sheet, "DrawingNotes", None)
         hole_notes = getattr(drawing_notes, "HoleThreadNotes", None) if drawing_notes is not None else None
         if hole_notes is None:
             raise RuntimeError("Sheet.DrawingNotes.HoleThreadNotes is unavailable.")
 
+        sheet_seen_hole_features: set[str] = set()
+        sheet_seen_note_texts: set[str] = set()
+        placed_note_positions: list[tuple[float, float]] = []
+
         for view in target_views:
             v_name = str(getattr(view, "Name", "") or "")
             seen_centers: list[tuple[float, float]] = []
-            seen_hole_features: set[str] = set()
+            view_seen_hole_features: set[str] = set()
             candidates: list[tuple[bool, bool, Any]] = []
 
             for curve in _iter_drawing_curves(view):
@@ -2321,12 +2702,16 @@ def add_hole_and_thread_notes(
                 if any(math.hypot(cx_mm - sx, cy_mm - sy) < 0.2 for sx, sy in seen_centers):
                     continue
 
-                feat_key = _resolve_multi_hole_feature_key(curve)
-                if feat_key is not None and feat_key in seen_hole_features:
+                feat_key, hole_count, hole_dia_mm = _resolve_hole_feature_info(curve)
+                if feat_key is not None and (
+                    feat_key in view_seen_hole_features
+                    or (deduplicate_across_sheet and feat_key in sheet_seen_hole_features)
+                ):
                     continue
 
-                note_x_mm = cx_mm + ox_mm
-                note_y_mm = cy_mm + oy_mm
+                note_x_mm, note_y_mm = _select_staggered_note_position_mm(
+                    cx_mm, cy_mm, ox_mm, oy_mm, placed_note_positions
+                )
                 pos_cm = _create_point2d_from_mm(app, note_x_mm, note_y_mm)  # mm -> cm (mm / 10.0)
 
                 intent = None
@@ -2355,13 +2740,44 @@ def add_hole_and_thread_notes(
                 if note is not None:
                     # Only mark center/feature seen AFTER HoleThreadNotes.Add succeeds so
                     # concentric non-hole edges (e.g. fillets/bosses) never suppress valid holes.
+                    if include_hole_quantity and hole_count > 1:
+                        _apply_hole_quantity_prefix(note, hole_count)
+                    note_text = _extract_drawing_note_text(note)
+                    norm_note_text = re.sub(r"\s+", " ", note_text).strip().lower()
+                    if deduplicate_across_sheet and norm_note_text and norm_note_text in sheet_seen_note_texts:
+                        del_fn = getattr(note, "Delete", None)
+                        if callable(del_fn):
+                            try:
+                                del_fn()
+                                deduplicated_notes_count += 1
+                                seen_centers.append((cx_mm, cy_mm))
+                                continue
+                            except Exception:
+                                pass
+
                     seen_centers.append((cx_mm, cy_mm))
+                    placed_note_positions.append((note_x_mm, note_y_mm))
+                    if norm_note_text:
+                        sheet_seen_note_texts.add(norm_note_text)
                     if feat_key is not None:
-                        seen_hole_features.add(feat_key)
+                        view_seen_hole_features.add(feat_key)
+                        sheet_seen_hole_features.add(feat_key)
+                        hole_feature_names.add(feat_key)
+                    if hole_dia_mm is not None:
+                        hole_diameters_mm.add(hole_dia_mm)
+                    else:
+                        m_dia = re.search(r"(?:[\u00d8\u2300]|n|P)\s*(\d+(?:[.,]\d+)?)", note_text)
+                        if m_dia:
+                            try:
+                                hole_diameters_mm.add(float(m_dia.group(1).replace(",", ".")))
+                            except ValueError:
+                                pass
                     notes_added.append(
                         {
                             "view": v_name,
-                            "text": str(getattr(note, "Text", "") or ""),
+                            "text": note_text,
+                            "hole_count": hole_count,
+                            "diameter_mm": hole_dia_mm,
                             "position_mm": [round(note_x_mm, 4), round(note_y_mm, 4)],
                             "is_thread_edge": is_thread,
                         }
@@ -2370,12 +2786,19 @@ def add_hole_and_thread_notes(
                     # Non-hole circular fillets/bosses may be rejected by HoleThreadNotes.Add
                     errors.append(f"Skipped curve on view '{v_name}': {last_exc}")
 
+        if deduplicate_hole_dimensions and notes_added:
+            deduplicated_dims_count = _deduplicate_retrieved_hole_dimensions(
+                sheet, hole_diameters_mm, hole_feature_names
+            )
+
     _run_in_transaction(app, doc_owner, "Add Hole and Thread Notes", _apply)
 
     return {
         "ok": True,
         "notes_added_count": len(notes_added),
         "notes": notes_added,
+        "deduplicated_notes_count": deduplicated_notes_count,
+        "deduplicated_dimensions_count": deduplicated_dims_count,
         "skipped_diagnostics": errors,
     }
 
@@ -3020,6 +3443,13 @@ def generate_drawing_from_spec(
             overwrite=out.overwrite,
             workspace_root=workspace_root,
         )
+
+    doc_activate_fn = getattr(drawing_doc, "Activate", None)
+    if callable(doc_activate_fn):
+        try:
+            doc_activate_fn()
+        except Exception:
+            pass
 
     idw_ok = saved_idw is None or bool(saved_idw.get("ok"))
     pdf_ok = exported_pdf is None or bool(exported_pdf.get("ok"))

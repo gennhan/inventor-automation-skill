@@ -140,7 +140,7 @@ Or via MCP discovery (`inv_call_tool`):
 | Safe native save & Translator Add-in export (STEP/STL/IGES/SAT/OBJ/PDF/DXF) | `scripts/inv_export.py` | `inv_save_document`, `inv_export_model`, `inv_export_step`, `inv_export_stl`, `inv_batch_export_files` |
 | Full model health audit, multi-angle PNG pack & `inventor_brep` report | `scripts/inv_review.py` | `inv_review_model`, `inv_capture_review_views`, `inv_capture_view_png` |
 | Declarative idempotent spec-driven 3D `.ipt` builder | `scripts/inv_build_from_spec.py`, `scripts/design_spec.py` | `inv_validate_design_spec`, `inv_build_from_spec` |
-| Automated TCVN 2D drawings (`TTCN-Arial - Inventor 2021.idw`, First-Angle) | `scripts/inv_drawing_spec.py`, `scripts/inv_drawing.py` | `inv_validate_drawing_spec`, `inv_create_drawing`, `inv_add_drawing_view`, `inv_add_section_view`, `inv_add_detail_view`, `inv_add_drawing_annotations`, `inv_add_technical_requirements`, `inv_sync_sheet_names`, `inv_export_drawing_pdf`, `inv_generate_drawing_from_spec` |
+| Automated TCVN 2D drawings (`TTCN-Arial - Inventor 2021.idw`, First-Angle) | `scripts/inv_drawing_spec.py`, `scripts/inv_drawing.py`, `scripts/inv_drawing_helpers.py` | `inv_validate_drawing_spec`, `inv_create_drawing`, `inv_add_drawing_view`, `inv_add_section_view`, `inv_add_detail_view`, `inv_add_drawing_annotations`, `inv_add_technical_requirements`, `inv_sync_sheet_names`, `inv_export_drawing_pdf`, `inv_generate_drawing_from_spec` |
 | GD&T annotations, style options & sheet/file copy | `scripts/inv_gdt_annotation.py` | `inv_add_datum_identifier`, `inv_add_feature_control_frame`, `inv_add_surface_texture_symbol`, `inv_add_leader_note`, `inv_apply_gdt_annotations`, `inv_get_gdt_style_options`, `inv_configure_gdt_style_options`, `inv_copy_gdt_annotations` |
 | STV-backed 3D/2D tolerance & fit extraction | `scripts/inv_tolerance_extract.py` | `inv_extract_tolerances` |
 | TCVN Parts List (`MODIFY_BK`), Balloons, release package & C10 2D QA | `scripts/inv_drawing_package.py`, `scripts/inv_drawing_review.py` | `inv_format_parts_list_tcvn`, `inv_add_parts_list`, `inv_add_balloons`, `inv_build_drawing_package`, `inv_review_drawing` |
@@ -156,6 +156,7 @@ Or via MCP discovery (`inv_call_tool`):
 | Governed MCP server, policy, approval & opaque artifacts | `mcp-server/` (`server`, `discovery`, `gate`, `policy`, `approval`, `document_identity`, `artifact_access`) | `inv_search_tools`, `inv_describe_tool`, `inv_call_tool`, `inv_read_artifact` |
 | TCVN / ISO mechanical drafting standards (`STV v1.1.0`) | `standards/scripts/*.py` | `references/tcvn_mechanical.md`, `standards/SKILL.md` |
 | SolidWorks-to-Inventor 100% parity audit map | - | `references/clone_port_map.md` |
+| Living 3D/2D lessons-learned playbook & job retrospective log | `references/modeling_drafting_lessons.md` | Read before every 3D/2D job; update after every verified job |
 | Static skill integrity & English-only check | `scripts/validate_skill.py` | CI / pre-commit check |
 
 ---
@@ -164,7 +165,7 @@ Or via MCP discovery (`inv_call_tool`):
 
 Follow this disciplined sequence on every mechanical modeling or engineering review task:
 
-1. **Preflight & Capability Gate:** Run `inv_doctor` and `inv_capability_probe`. Confirm `Major >= 25`, active `.ipj`, Metric templates, Translator Add-ins, and `CAD-Workspace\Inventor` writability. Never assume post-2021 APIs exist without probe confirmation.
+1. **Preflight, Standards & Lessons Load:** Run `inv_doctor` and `inv_capability_probe`. Confirm `Major >= 25`, active `.ipj`, Metric templates, Translator Add-ins, and `CAD-Workspace\Inventor` writability. Read `references/modeling_drafting_lessons.md` (verified 3D/2D COM & layout rules) and `references/tcvn_mechanical.md` before designing sketches or drawing layouts. Never assume post-2021 APIs exist without probe confirmation.
 2. **Upfront Engineering Screening (CAD-Agnostic):**
    - Validate parametric part specifications via `inv_validate_design_spec` (or preview the full execution plan without COM via `inv_build_from_spec(..., dry_run=True)`).
    - Run `inv_dfm_review` (`machining`, `sheet_metal`, `laser_cutting`, `3d_printing`, `injection_molding`) with applicable supplier profiles; missing material, wall thickness, K-factor, kerf, or build volume blocks unattended DFM sign-off.
@@ -190,7 +191,13 @@ Follow this disciplined sequence on every mechanical modeling or engineering rev
    - Enforce the company drawing template (`TTCN-Arial - Inventor 2021.idw`, standard `TCVN`, falling back to `ISO.idw` only if unavailable and reporting it), **First-Angle Projection**, MMGS units, comma decimal separator on drawings, ISO/TCVN 2:1 line-weight hierarchy, STV-verified hole-basis fits (`A04` / `fit_lookup.py`), and STV A05 general tolerance notes (`ISO 2768-mK` / `"Dung sai chung theo ISO 2768-mK."`).
    - Run the STV pre-release checklist (`standards/references/C_trinh-bay-ban-ve/C10_checklist-kiem-tra-ban-ve.md`) before export (any `"Không đạt"` item blocks export), and surface all `[KN]`, `⚠️`, and `"Chưa có"` items to the user.
    - Use hole/slot tables for dense patterns; never use long leaders as substitutes for dimension chains, and never permit overlapping text, crossed leaders, or title-block intrusions.
-   - Export STEP/PDF strictly via verified Translator Add-in CLSIDs into `CAD-Workspace\Inventor` and visually inspect rendered sheets before delivery.
+   - Export STEP/PDF strictly via verified Translator Add-in CLSIDs into `CAD-Workspace\Inventor` and visually inspect rendered sheets (`2400 x 1700` sheet PNG) before delivery.
+7. **Post-Job Retrospective & Self-Learning Promotion Loop (Mandatory After Every Verified 3D + 2D Job):**
+   - After a 3D part + 2D drawing job passes rebuild health (`0 unhealthy`), B-Rep metrology, 3D multi-angle PNG review, and 2D whole-sheet PNG + STV `C10` review, immediately perform a short self-learning pass:
+     1. Append a dated retrospective entry to **Section 3** of `references/modeling_drafting_lessons.md` recording the part summary, verified geometry/drawing metrics, and any COM, geometry, dimensioning, GD&T, or layout traps caught during the build/review loop.
+     2. Distill any new empirically verified pattern into **Section 1 (3D Playbook)** or **Section 2 (2D Drafting Playbook)** of `references/modeling_drafting_lessons.md`. Never record unverified guesses.
+     3. Promote any reusable 3D/2D COM helper or verified enum constant into `scripts/inv_drawing_helpers.py` (or the appropriate `scripts/inv_*.py` module) with unit tests under `tests/`.
+     4. Run `.\.venv\Scripts\python.exe scripts/validate_skill.py` and `.\.venv\Scripts\python.exe -m pytest` to guarantee 100% technical English compliance and zero regressions before finishing.
 
 ---
 
@@ -248,4 +255,5 @@ When a task requires an Autodesk Inventor COM API not yet wrapped in `scripts/in
 - **Inventor API & Version Matrix (Major 25-31):** `references/inventor-api-matrix.md`
 - **Vietnamese Mechanical Engineering Standards (TCVN / ISO — STV Mechanical Standard):** `references/tcvn_mechanical.md`, `standards/SKILL.md`
 - **Company Templates & VBA/iLogic Automation Spec:** `references/company_template_vba_spec.md`
+- **Living 3D Modeling & 2D Drafting Lessons Playbook:** `references/modeling_drafting_lessons.md`
 - **SolidWorks-to-Inventor Clone & Port Map:** `references/clone_port_map.md`

@@ -77,7 +77,8 @@ def test_policy_classifies_all_registered_tools_and_fails_closed() -> None:
         is policy.Effect.WRITE
     )
     assert policy.classify("inv_capture_view_png")[0] is policy.Effect.WRITE
-    assert policy.classify("inv_close_documents")[0] is policy.Effect.DESTRUCTIVE
+    assert policy.classify("inv_delete_feature")[0] is policy.Effect.DESTRUCTIVE
+    assert policy.classify("inv_pack_and_go")[0] is policy.Effect.DESTRUCTIVE
     assert policy.requires_approval(policy.Effect.READ) is False
     assert policy.requires_approval(policy.Effect.WRITE) is True
     assert policy.requires_approval(policy.Effect.DESTRUCTIVE) is True

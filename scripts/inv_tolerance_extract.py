@@ -986,9 +986,19 @@ def extract_drawing_tolerances(
             ht_notes = getattr(dnotes, "HoleThreadNotes", None)
             if ht_notes is not None:
                 for n_idx, note in iter_com_collection(ht_notes):
-                    raw_text = _safe_str(
-                        getattr(note, "Text", None) or getattr(note, "FormattedHoleThreadNote", "")
-                    )
+                    raw_note_text = getattr(note, "Text", None)
+                    if isinstance(raw_note_text, str):
+                        raw_text = raw_note_text
+                    elif raw_note_text is not None:
+                        raw_text = _safe_str(
+                            getattr(raw_note_text, "Text", None)
+                            or getattr(raw_note_text, "FormattedText", None)
+                            or getattr(note, "FormattedHoleThreadNote", "")
+                        )
+                    else:
+                        raw_text = _safe_str(getattr(note, "FormattedHoleThreadNote", ""))
+                    if raw_text.startswith("<COMObject"):
+                        raw_text = _safe_str(getattr(note, "FormattedHoleThreadNote", ""))
                     plain = _strip_xml_tags(raw_text)
                     note_texts.append(plain)
                     for t_hit in _parse_threads_from_text(plain):
