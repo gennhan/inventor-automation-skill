@@ -5,7 +5,8 @@ Rules enforced by this module:
 - Inventor COM collections are strictly 1-based (Item(1) .. Item(Count)).
 - Multi-version attach-first via GetActiveObject("Inventor.Application"); Dispatch only when
   allow_launch=True is explicitly requested.
-- All generated CAD artifacts must stay strictly inside D:\\Antigravity\\CAD-CAM-CAE\\CAD-Workspace\\Inventor.
+- All generated CAD artifacts must stay strictly inside the configured CAD workspace root
+  (``INV_CAD_WORKSPACE`` / ``INV_WORKSPACE_DIR``, defaulting to ``%USERPROFILE%\\Documents\\CAD-Workspace\\Inventor``).
 """
 
 from __future__ import annotations
@@ -26,7 +27,12 @@ except ImportError:
     from .inv_enums import major_to_year  # type: ignore[no-redef]
 
 INVENTOR_PROGID = "Inventor.Application"
-DEFAULT_CAD_WORKSPACE_ROOT = Path(r"D:\Antigravity\CAD-CAM-CAE\CAD-Workspace\Inventor")
+_LEGACY_CAD_WORKSPACE_ROOT = Path(r"D:\Antigravity\CAD-CAM-CAE\CAD-Workspace\Inventor")
+DEFAULT_CAD_WORKSPACE_ROOT = (
+    _LEGACY_CAD_WORKSPACE_ROOT
+    if _LEGACY_CAD_WORKSPACE_ROOT.exists()
+    else (Path.home() / "Documents" / "CAD-Workspace" / "Inventor")
+)
 DEFAULT_PUBLIC_AUTODESK_DIR = Path(r"C:\Users\Public\Documents\Autodesk")
 
 EXACT_METRIC_TEMPLATE_CANDIDATES: dict[str, tuple[str, ...]] = {

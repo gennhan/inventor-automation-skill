@@ -41,8 +41,12 @@
 - **Verified Fix:** Always call `inv_drawing_helpers.ensure_part_mass_cached(part_doc, save=True)` (sets `CacheResultsOnCompute = True`, reads `.Mass`, calls `Update2(True)`, and saves) before generating or updating a 2D `.idw`.
 
 ### 1.7 Exposing Hidden Hole Centerlines in Orthographic Views (`WorkAxis`)
-- **Symptom:** A dimension in Front View (such as `54 ± 0,12` from boss center to a dowel hole on the top pad) has no visible edge in `kHiddenLineRemovedDrawingViewStyle`.
-- **Verified Fix:** Add a named `WorkAxis` on the cylindrical hole face via `inv_drawing_helpers.ensure_revolved_face_work_axis(...)` (`WorkAxes.AddByRevolvedFace`), keep `wa.Visible = False` in 3D, and include it in the 2D drawing view via `front_view.SetIncludeStatus(wa, True)`. Inventor generates a true associative centerline ready for `GeneralDimensions.AddLinear`.
+- **Symptom:** A dimension in Front View (such as `54 ± 0,12` from boss center to a dowel hole on the top pad) has no visible edge in `kHiddenLineRemovedDrawingViewStyle`, or an oblique radial cross-hole (`M8-6H` piercing a `Ø25H7` bore at `30°`) projects as an ellipse/spline (`kBSplineCurve`) rather than a `kCircleCurve` in a section view.
+- **Verified Fix:** Add a named `WorkAxis` on the cylindrical hole face via `inv_drawing_helpers.ensure_revolved_face_work_axis(...)` (`WorkAxes.AddByRevolvedFace`), keep `wa.Visible = False` in 3D, and include it in every relevant 2D view via `view.SetIncludeStatus(wa, True)`. Inventor generates a true associative centerline ready for `GeneralDimensions.AddLinear` and `AddAngular`.
+
+### 1.8 Synchronizing TCVN Material Designations with Company Title Block (`KTM` `<MATERIAL>`)
+- **Symptom:** Assigning an Inventor library material (e.g., `Iron, Gray`, density `7.15 g/cm³`) makes `KTM` `<MATERIAL>` display English `"Iron, Gray"` instead of the TCVN material code required by STV `C10` item G2.
+- **Verified Fix:** After assigning the verified Inventor library material, duplicate it locally inside the `.ipt` via `dup = part_doc.ActiveMaterial.Duplicate("Gang xam GX 20-40 (HT200)")` (using exact Vietnamese UTF-8 designation at runtime) and set `part_doc.ActiveMaterial = dup`. Physical density and cached `<MASS>` remain identical while `KTM` `<MATERIAL>` stays 100% auto-linked (`C10` A4 + G2).
 
 ---
 
@@ -86,6 +90,15 @@
 - Export a high-resolution sheet bitmap (`app.ActiveView.Fit(); app.ActiveView.SaveAsBitmap(path, 2400, 1700)`) into `CAD-Workspace\Inventor\<part>\review\` and inspect it visually before declaring completion.
 - Check explicitly for: (1) exact nominal values matching the reference drawing, (2) zero floating-point tolerance strings, (3) zero duplicate `ØØ` or missing-glyph boxes `□`, (4) zero overlapping view labels / GD&T frames / leaders / title-block intrusions, (5) valid `<MASS>` and `<Initial View Scale>` in `KTM`, and (6) all STV `C10` checklist items passing.
 
+### 2.9 Inventor COM Leader Point Ordering (`[SYMBOL/TEXT_OUTSIDE, ..., TARGET_ON_SURFACE]`)
+- **Symptom:** Leader notes (`M8-6H`), Feature Control Frames (`// 0,02 A`), Datum identifiers (`[A]`), and Surface Texture symbols land on top of part hatching while their red leader arrows point outward into empty whitespace.
+- **Root Cause:** Inventor COM (`LeaderNotes.Add`, `FeatureControlFrames.Add`, `SurfaceTextureSymbols.Add`) anchors the text/symbol at `leader_points_mm[0]` and places the arrowhead on the geometry at `leader_points_mm[-1]`.
+- **Verified Fix:** Always order `leader_points_mm` from `[OUTSIDE_TEXT_OR_SYMBOL_PT, optional_elbow_pt, SURFACE_ARROWHEAD_PT]`. For standalone general surface texture symbols in the upper-right corner (`majority=True`), keep `X <= sheet_width - 45 mm` so the trailing `(√)` never clips the right border.
+
+### 2.10 Section View Viewing Direction & Asymmetric Feature Retention
+- **Symptom:** A full symmetry section view (`A-A`) hides an asymmetric radial feature (such as a `+X` `M8-6H` tapped hole inside a `Ø25H7` bore) when the section direction is flipped to mimic an inconsistent textbook silhouette.
+- **Verified Fix:** Keep strict First-Angle Left Section direction (looking from `-X` toward `+X` when placed to the right of Front View, keeping the `+X` half) and verify Z-axis orientation via `model_to_sheet_mm` rather than flipping away asymmetric holes. Dimension oblique web/flange thicknesses cleanly on the removed cross-section (`B-B`, `section_depth_mm=1.0`) when casting fillets on the main section view introduce small projected chord offsets (`6.12 mm` vs exact `6.00 mm`).
+
 ---
 
 ## 3. Job Retrospective Log (Append After Every Verified 3D + 2D Job)
@@ -105,3 +118,22 @@
   9. Unicode `⌵` rendered as missing glyph `□` in Arial -> promoted `format_aigdt_countersink_text` (`AIGDT` `'w'`).
   10. Multi-instance `Inventor.exe` contention caused RPC `-2147023170` on `TTCN-Arial - Inventor 2021.idw` -> documented single-instance + `SilentOperation` discipline.
 - **Promoted Artifacts:** Created `references/modeling_drafting_lessons.md`, `scripts/inv_drawing_helpers.py`, `tests/test_inv_drawing_helpers.py`, and Step 7 self-learning loop in `SKILL.md`.
+
+### Entry #002 — `2026-12-07` — Cast Iron Crank (`LJT05.06`, `HT200` / `GX 20-40`)
+- **Outputs:** `LJT05_06_Crank.ipt`, `LJT05_06_Crank.step`, `LJT05_06_Crank.idw`, `LJT05_06_Crank.pdf` (A3 Landscape, `1:1`, `TTCN-Arial - Inventor 2021.idw`, 3 views: Front, True First-Angle Full Section `A-A`, Removed T-Section `B-B`, 26/26 associative dimensions, 10/10 GD&T & roughness annotations).
+- **Geometry & Metrology Verified:** `114.715 × 197.000 × 50.000 mm`, 1 solid body, 13/13 features `up_to_date` (`0 unhealthy`), local TCVN material copy of `Iron, Gray` (`7.15 g/cm³`), `1.321 kg` (`KTM` displays `1.3 kg`, `1 : 1`).
+- **Issues Caught by Visual PNG & Rebuild Loops (Fixed & Distilled):**
+  1. Reversed section direction (`+X -> -X`) discarded the `+X` half containing `M8-6H` -> restored strict First-Angle Left Section (`-X -> +X`) so `M8-6H` renders inside `Ø25H7` bore.
+  2. `M8-6H` intersecting `Ø25H7` at `30°` projects as a spline/ellipse, not a circle -> included hidden `M8_Tap_Axis` on both Front View (`30°`) and Section `A-A` (`15 mm` axial dim).
+  3. Reversed `leader_points_mm` placed symbols on hatching and arrows in empty space -> reversed to `[OUTSIDE_SYMBOL_PT, ..., TARGET_SURFACE_PT]` across all 10 annotations and pulled upper-right general roughness inward to `X = 372 mm`.
+  4. Casting fillet seam on Section `A-A` caused aligned flange thickness to read `6.12 mm` -> dimensioned exact `6.000 mm` cleanly on Removed T-Section `B-B` and elevated `B-B` label above `sec_b.Top`.
+  5. Duplicated local `Iron, Gray` material with TCVN designation so `KTM` `<MATERIAL>` satisfies STV `C10` G2 + A4 while preserving `7.15 g/cm³` mass calculation.
+
+### Entry #003 — `2026-12-08` — Cast Iron Half Coupling (`LJT04.30`, `Bán khớp nối`, `HT200` / `GX 20-40`)
+- **Outputs:** `LJT04_30_Half_Coupling.ipt`, `LJT04_30_Half_Coupling.step`, `LJT04_30_Half_Coupling.idw`, `LJT04_30_Half_Coupling.pdf` (A3 Landscape, `1:1`, `TTCN-Arial - Inventor 2021.idw`, 2 views: Front/End View + True First-Angle Right Full Section `A-A`, 16/16 associative dimensions, 13/13 GD&T & surface roughness annotations).
+- **Geometry & Metrology Verified:** `200.0 × 200.0 × 80.0 mm`, 1 solid body, 7/7 features `up_to_date` (`0 unhealthy`), local TCVN material copy of `Iron, Gray` (`7.15 g/cm³`), `9.332 kg` (`KTM` displays `9.3 kg`, `1 : 1`).
+- **Issues Caught by Visual PNG & Rebuild Loops (Fixed & Distilled):**
+  1. `HoleFeatures.CreateTapInfo(..., "M12x1.75", "7H", True)` raised COM error because Inventor 2021 default `Thread.xls` omits class `7H` for `M12x1.75` -> fell back cleanly to `"6H"` for 3D thread geometry while annotating associative `M<DimensionValue/>-7H` on 2D.
+  2. Assigning `dim.Text.FormattedText` without `<DimensionValue/>` still prepends the numeric value unless `dim.HideValue = True` (produced `"12M12-7H"` and `"1,61,6×3"`) -> use associative templates (`"M<DimensionValue/>-7H"`, `"<DimensionValue/>×3"`) or explicitly set `dim.HideValue = True` when overriding a chord-offset bore edge (e.g., `Ø42H7` cut by a top keyway).
+  3. Shallow `1:10` taper lines (`2.86 deg`) fell inside the `"H"` angle bucket of `collect_drawing_curves` -> query shallow tapers with `orient=None` and `min_len_mm` so `8×Ø18 EQS` attaches cleanly to the exact `Z=0` large-end vertices.
+  4. Initial `VIEW_Y = 173 mm` pushed top `Ra 6,3` onto the upper border (`Y = 292 mm`) -> shifted views to `VIEW_Y = 167 mm` and placed `YÊU CẦU KỸ THUẬT` at `X = 134 mm` for clean border, dimension, and `KTM` clearances.

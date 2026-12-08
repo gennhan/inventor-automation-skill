@@ -21,10 +21,10 @@
 
 <!-- PRIMARY BADGES / TAGS -->
 <p>
-  <a href="https://github.com/gennhan/inventor-automation-skill/releases/tag/v1.1.0">
-    <img src="https://img.shields.io/badge/Release-v1.1.0-2EA043?style=for-the-badge&logo=github" alt="Release v1.1.0" />
+  <a href="https://github.com/gennhan/inventor-automation-skill">
+    <img src="https://img.shields.io/badge/Version-v1.2.0-2EA043?style=for-the-badge&logo=github" alt="Version v1.2.0" />
   </a>
-  <img src="https://img.shields.io/badge/Autodesk_Inventor-2021_(Major_25)-EE7600?style=for-the-badge&logo=autodesk&logoColor=white" alt="Autodesk Inventor 2021" />
+  <img src="https://img.shields.io/badge/Autodesk_Inventor-2021--2027_(Major_25--31)-EE7600?style=for-the-badge&logo=autodesk&logoColor=white" alt="Autodesk Inventor 2021-2027" />
   <img src="https://img.shields.io/badge/MCP_Server-118_Tools-8957E5?style=for-the-badge" alt="118 MCP Tools" />
   <img src="https://img.shields.io/badge/Python-3.13%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.13+" />
 </p>
@@ -33,7 +33,7 @@
 <p>
   <img src="https://img.shields.io/badge/Live_COM_Verification-49%2F49_PASS-2EA043?style=flat-square" alt="49/49 Live Pass" />
   <img src="https://img.shields.io/badge/3D_%26_2D_Audit-100%2F100_PASS-2EA043?style=flat-square" alt="100/100 Audit" />
-  <img src="https://img.shields.io/badge/Unit_Tests-175_Passing-2F81F7?style=flat-square&logo=pytest&logoColor=white" alt="Pytest Passing" />
+  <img src="https://img.shields.io/badge/Unit_Tests-186_Passing-2F81F7?style=flat-square&logo=pytest&logoColor=white" alt="Pytest Passing" />
   <img src="https://img.shields.io/badge/Standards-TCVN_%7C_ISO_2768--mK_%7C_ISO_1101-DA251D?style=flat-square" alt="TCVN ISO Standards" />
   <img src="https://img.shields.io/badge/Platform-Windows_COM_(pywin32)-0078D6?style=flat-square&logo=windows&logoColor=white" alt="Windows COM" />
 </p>
@@ -42,11 +42,11 @@
 <p>
   <a href="#-architecture">Architecture</a> •
   <a href="#-core-capabilities-118-tools">Capabilities</a> •
-  <a href="#-whats-new-in-v110">What's New</a> •
-  <a href="#-quick-start">Quick Start</a> •
-  <a href="#-mcp-client-configuration">MCP Setup</a> •
-  <a href="#-live-verification-scorecard">Live Verification</a> •
-  <a href="#-roadmap">Roadmap</a>
+  <a href="#-whats-new-in-v120">What's New</a> •
+  <a href="#-installation--quick-start">Installation</a> •
+  <a href="#-client-setup-antigravity--claude--vs-code">Antigravity &amp; Claude Setup</a> •
+  <a href="#-usage--testing-guide">Usage &amp; Test Prompts</a> •
+  <a href="#-troubleshooting">Troubleshooting</a>
 </p>
 
 </div>
@@ -54,19 +54,19 @@
 ---
 
 > [!IMPORTANT]
-> **Live Verified on Production CAD:** Every core workflow across **3 verification blocks (49 live COM steps)** and end-to-end native MCP execution has been tested directly against a running **Autodesk Inventor 2021.2 (Major 25)** instance on Windows with **zero crashes** and **100/100** automated 3D/2D audit scores.
+> **Live Verified on Production CAD:** Every core workflow across **3 verification blocks (49 live COM steps)**, end-to-end native MCP execution, and real cast-iron engineering drawings (`LJT05.13` Bracket, `LJT05.06` Crank, `LJT04.30` Half Coupling) has been verified directly against a running **Autodesk Inventor 2021.2 (Major 25)** instance on Windows with **zero crashes** and **100/100** automated 3D/2D audit scores.
 
 ---
 
 ## 🎯 Overview
 
-**`inventor-automation-skill`** bridges modern AI coding agents (**Antigravity IDE**, **VS Code / GitHub Copilot**, **Claude Code**) with **Autodesk Inventor** over the local Windows COM interface (`pywin32` / `comtypes`).
+**`inventor-automation-skill`** bridges modern AI coding agents (**Antigravity**, **Claude Code**, **Claude Desktop**, **VS Code / GitHub Copilot**) with **Autodesk Inventor** over the local Windows COM interface (`pywin32` / `comtypes`).
 
 Instead of flooding agent context windows with over a hundred raw tool schemas, the built-in MCP server uses **search-based progressive discovery** (`INV_MCP_DISCOVERY=search`), exposing **3 lightweight meta-tools** (`inv_search_tools`, `inv_describe_tool`, `inv_call_tool`) to orchestrate all **118 specialized CAD automation tools**.
 
 * $\color{#EE7600}{\textbf{Deterministic 3D Modeling:}}$ Parametric sketches with automatic driving dimensions, native `HoleFeatures`, sheet metal flanges/flat patterns, involute spur gears, helical springs, and roller chain sprockets.
-* $\color{#2F81F7}{\textbf{TCVN \& ISO-Compliant 2D Drawings:}}$ Native company template loading (`TTCN-Arial`), **First-Angle projection**, comma decimal markers, automatic view layout, `Centermarks`, `HoleThreadNotes`, `PartsList` (`MODIFY_BK`), and `YÊU CẦU KỸ THUẬT` (`ISO 2768-mK`).
-* $\color{#2EA043}{\textbf{Closed-Loop Visual \& PDF Auditing:}}$ Multi-angle 3D PNG inspection, PyMuPDF vector overlap checks (with Vietnamese combining-diacritic filtering), STV C10 checklists, and SHA-256 release manifests.
+* $\color{#2F81F7}{\textbf{TCVN \& ISO-Compliant 2D Drawings:}}$ Native company template loading (`TTCN-Arial` with automatic `ISO.idw` fallback), **First-Angle projection**, comma decimal markers, automatic view layout, `Centermarks`, `HoleThreadNotes`, `PartsList` (`MODIFY_BK`), and `YÊU CẦU KỸ THUẬT` (`ISO 2768-mK`).
+* $\color{#2EA043}{\textbf{Closed-Loop Visual \& PDF Auditing:}}$ Multi-angle 3D PNG inspection, PyMuPDF vector overlap checks (with Vietnamese combining-diacritic filtering), STV C10 checklists, SHA-256 release manifests, and a living 3D/2D lessons-learned playbook.
 
 ---
 
@@ -74,7 +74,7 @@ Instead of flooding agent context windows with over a hundred raw tool schemas, 
 
 ```mermaid
 flowchart LR
-    A["🤖 AI Agent Client<br/>Antigravity / Copilot / Claude Code"] -->|"MCP stdio<br/>(INV_MCP_DISCOVERY=search)"| B["⚡ MCP Server<br/>mcp-server/server.py<br/>3 Meta-Tools → 118 CAD Tools"]
+    A["🤖 AI Agent Client<br/>Antigravity / Claude / Copilot"] -->|"MCP stdio<br/>(INV_MCP_DISCOVERY=search)"| B["⚡ MCP Server<br/>mcp-server/server.py<br/>3 Meta-Tools → 118 CAD Tools"]
     B --> C["🧠 Automation Engine<br/>scripts/inv_*.py<br/>TCVN · ISO 2768-mK · STV Rules"]
     C -->|"Windows COM / TypeLib<br/>(pywin32 + Major 25 Gates)"| D["⚙️ Autodesk Inventor 2021+<br/>Part · Sheet Metal · Assembly · Drawing"]
     D --> E["📦 Verified Deliverables<br/>.ipt · .iam · .idw · .pdf · .dxf · .step<br/>+ PNG Review & SHA-256 Manifest"]
@@ -92,85 +92,115 @@ flowchart LR
 
 | Block | Domain | Status Tag | Key Automated Workflows |
 | :---: | :--- | :---: | :--- |
-| **Block 1** | **Part, 2D Drawing, GD&T & Audit** | ![PASS](https://img.shields.io/badge/14%2F14-PASS-2EA043?style=flat-square) | Material templates (`Thép C45 TCVN 1766-75`), fully constrained sketches with driving dims, native `HoleFeatures`, `TTCN-Arial` (`BVCT` A3/A4), First-Angle auto-layout, `Centermarks`/`Centerlines`, `Retrieve` dims, `HoleThreadNotes`, `YCKT` (`ISO 2768-mK`), GD&T (`Datum`, `FCF`, `Ra 3,2`), VBA sheet renaming (`01-STV-...:1`), PyMuPDF & PNG drawing audit |
+| **Block 1** | **Part, 2D Drawing, GD&T & Audit** | ![PASS](https://img.shields.io/badge/14%2F14-PASS-2EA043?style=flat-square) | Material templates (`Thép C45 TCVN 1766-75`), fully constrained sketches with driving dims, native `HoleFeatures`, `TTCN-Arial` (`BVCT` A3/A4) or `ISO.idw`, First-Angle auto-layout, `Centermarks`/`Centerlines`, `Retrieve` dims, `HoleThreadNotes`, `YCKT` (`ISO 2768-mK`), GD&T (`Datum`, `FCF`, `Ra 3,2`), VBA sheet renaming (`01-STV-...:1`), PyMuPDF & PNG drawing audit |
 | **Block 2** | **Sheet Metal, Assembly & Release** | ![PASS](https://img.shields.io/badge/24%2F24-PASS-2EA043?style=flat-square) | Sheet metal rules (`t`, `R`, `K-Factor`), Base Face, Edge Flange, Sheet Metal Cut, `FlatPattern` & laser-ready DXF layers, Assembly Mate/Flush/Angle/Gear constraints, `AnalyzeInterference`, structured BOM CSV with mass, Assembly Drawings (`Ban ve lap`, `KTM BL`), TCVN `PartsList` (`MODIFY_BK`), `Auto Balloons`, `Pack & Go` + STEP/PDF/DXF/BOM release bundle with SHA-256 |
 | **Block 3** | **Standard Parts, Mesh & Motion** | ![PASS](https://img.shields.io/badge/11%2F11-PASS-2EA043?style=flat-square) | Involute spur gears (`TCVN 4216-86` keyways + `W` span calculation), helical compression springs (`CoilFeatures` + volume validation), roller chain sprockets, STL mesh reference import with auto-generated center datums, and kinematic constraint sweep motion studies (`JSON`/`CSV` traces) |
+| **Engineering** | **DFM, DRC, Audit & Drive Sizing** | ![PASS](https://img.shields.io/badge/Offline-PASS-2F81F7?style=flat-square) | CAD-agnostic DFM manufacturability review (`machining`, `sheet_metal`, `laser_cutting`, `3d_printing`, `injection_molding`), industry DRC rule packs (`profiles/drc/*.json`), waiver/regression Design Audit, and lead-screw/belt motor drive sizing |
 
 ---
 
-## ✨ What's New in `v1.1.0`
+## ✨ What's New in `v1.2.0`
 
-$\color{#2EA043}{\textbf{Manufacturing-ready 2D/3D quality upgrade}}$ verified end-to-end via native `inventor-mcp`:
-
-```diff
-# End-to-End MCP Smoke Test Comparison (flange_c45 — 120×80×10 mm, C45 Steel)
-- v1.0.1 | inv_review_model:   85/100 (WARN — under-constrained sketch, no driving dims)
-+ v1.1.0 | inv_review_model:  100/100 (PASS — fully constrained, native HoleFeatures)
-
-- v1.0.1 | Centermarks:        0 centermarks detected on Major 25 late-bound COM
-+ v1.1.0 | Centermarks:        5 centermarks + 6 symmetry centerlines automatically added
-
-- v1.0.1 | Auto Dimensions:    3 retrieved dims (Ø24, Ø9, 10), 0 hole notes
-+ v1.1.0 | Auto Dimensions:    7 retrieved dims (120, 80, 90, 50, Ø24, Ø9, 10) + 2 hole notes
-
-- v1.0.1 | Majority Roughness: Ra 3,2 (√) touched KV right border, needed manual shift
-+ v1.1.0 | Majority Roughness: Auto-anchored cleanly inside KV frame at (370.0, 276.0) mm
-
-+ v1.1.0 | inv_review_drawing: 100/100 (PASS — 0 collisions, 0 PDF overlaps, STV C10 7/7)
-```
+* **Portable Multi-Machine Onboarding (`scripts/setup.ps1`):** One-command PowerShell installer that checks Python 3.13+, initializes the `standards/` submodule, builds `.venv`, creates a portable CAD workspace (`%USERPROFILE%\Documents\CAD-Workspace\Inventor` by default), validates tests, and prints ready-to-paste MCP configs for **Antigravity**, **Claude Code**, and **Claude Desktop**.
+* **Portable Workspace Auto-Resolution:** `scripts/inv_connect.py` and `mcp-server/artifact_access.py` now share unified `INV_CAD_WORKSPACE` / `INV_WORKSPACE_DIR` precedence and automatically fall back to `%USERPROFILE%\Documents\CAD-Workspace\Inventor` on any Windows workstation.
+* **Living 3D/2D Self-Learning Playbook (`references/modeling_drafting_lessons.md`):** Distilled from real production cast-iron parts (`LJT05.13` Bracket, `LJT05.06` Crank, `LJT04.30` Half Coupling) covering `WorkAxis` hidden hole centerlines, `KTM` `<MASS>` caching, TCVN local material duplication, COM leader-point ordering, and First-Angle section orientation.
+* **Reusable 2D Drawing Helpers & Audit Fixes (`scripts/inv_drawing_helpers.py`):** Verified helpers for arc chaining (`arc_endpoint_near`), `ensure_part_mass_cached`, `position_unaligned_section_view`, `format_revolved_bore_dim_text`, `format_aigdt_countersink_text`, and `v1.2.0` audit hardening (`186` passing unit tests).
 
 ---
 
-## 🚀 Quick Start
+## 🚀 Installation & Quick Start
 
 ### 1. Prerequisites
 
-* **OS:** Windows 10 / 11 (64-bit)
-* **CAD:** Autodesk Inventor **2021+** (live verified on **2021.2 / Major 25**; version capability gates automatically guard Major 26–31 APIs such as `ModelStates`, `MarkFeature`, and `replace_bom_view`)
-* **Python:** Python `3.13+` (tested on `3.13.x`)
+| Requirement | Details |
+| :--- | :--- |
+| **OS** | Windows 10 / 11 (64-bit) |
+| **CAD** | Autodesk Inventor **2021–2027** (live verified on **2021.2 / Major 25**; capability gates automatically guard Major 26–31 APIs) |
+| **Python** | **Python 3.13+** ([python.org/downloads/windows](https://www.python.org/downloads/windows/)) |
+| **Git** | Git for Windows (needed to clone with the `standards/` STV submodule) |
 
-### 2. Clone & Setup Virtual Environment
+> [!WARNING]
+> **Windows UAC / COM Rule:** Always run **Autodesk Inventor** and your **AI Client (Antigravity / Claude / VS Code)** at the **exact same Windows privilege level** (both standard user — do *not* mix Administrator and non-Administrator). A UAC mismatch causes Windows COM ROT attachment to fail with `MK_E_UNAVAILABLE (-2147221021)`.
+
+### 2. Option A — One-Command Automated Setup (Recommended)
+
+Clone the repository **with submodules** (choose the install folder matching your client in the next section, or clone to any local folder such as `C:\Tools\inventor-automation-skill`):
 
 ```powershell
 git clone --recurse-submodules https://github.com/gennhan/inventor-automation-skill.git
 cd inventor-automation-skill
 
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
 ```
 
-### 3. Verify Installation & Run Regression Suite
+Optional custom CAD output directory (must be **outside** the Git repository):
 
 ```powershell
-$env:PYTHONUTF8="1"
-.\.venv\Scripts\python.exe -B -X utf8 -m pytest -q
-.\.venv\Scripts\python.exe scripts/validate_skill.py
+powershell -ExecutionPolicy Bypass -File scripts/setup.ps1 -WorkspaceDir "D:\CAD-Workspace\Inventor"
 ```
 
-> [!WARNING]
-> **Windows UAC / COM Rule:** Always run **Autodesk Inventor** and your **IDE / MCP Client** at the **same Windows privilege level** (both standard user — do *not* mix Administrator and non-Administrator). A UAC mismatch causes Windows COM ROT attachment to fail with `MK_E_UNAVAILABLE (-2147221021)`.
+The script automatically sets up `.venv`, verifies `standards/`, runs `validate_skill.py` + `pytest`, creates your CAD workspace folder, and prints **copy-paste-ready MCP configs** with your exact local paths.
+
+### 3. Option B — Manual Setup
+
+```powershell
+git clone --recurse-submodules https://github.com/gennhan/inventor-automation-skill.git
+cd inventor-automation-skill
+
+# Create virtual environment with Python 3.13+
+py -3.13 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+
+# Verify offline integrity & test suite (no Inventor required)
+$env:PYTHONUTF8="1"
+.\.venv\Scripts\python.exe -B scripts/validate_skill.py
+.\.venv\Scripts\python.exe -B -X utf8 -m pytest -q
+
+# Optional: verify live Autodesk Inventor connection (open Inventor first)
+.\.venv\Scripts\python.exe scripts/inv_doctor.py
+```
 
 ---
 
-## 🔌 MCP Client Configuration
+## 🔌 Client Setup (Antigravity, Claude & VS Code)
 
-Always point your MCP client to the repository's `.venv\Scripts\python.exe` and keep `INV_MCP_DISCOVERY=search` enabled so agents discover tools cleanly on demand.
+For the best experience, install **both**:
+1. **The Skill (`SKILL.md` + `references/` + `standards/`)** so the AI agent knows TCVN/ISO rules, Inventor COM conventions, and visual review workflows.
+2. **The MCP Server (`inventor-mcp`)** so the AI agent can execute all 118 tools directly against Autodesk Inventor.
 
-<details>
-<summary><strong>🟣 Antigravity IDE / Desktop (<code>%USERPROFILE%\.gemini\antigravity\mcp_config.json</code>)</strong></summary>
+> [!TIP]
+> Replace `<SKILL_DIR>` below with the actual path where you cloned `inventor-automation-skill` (for example `C:\Users\<YourName>\.gemini\antigravity\skills\inventor-automation-skill`), or simply copy the exact JSON printed by `scripts/setup.ps1`.
+
+<details open>
+<summary><strong>🟣 Antigravity (IDE / Desktop)</strong></summary>
+
+#### Step 1 — Install the Skill (Global or Workspace)
+Clone directly into Antigravity's global skills directory so every conversation discovers it automatically:
+
+```powershell
+git clone --recurse-submodules https://github.com/gennhan/inventor-automation-skill.git "$env:USERPROFILE\.gemini\antigravity\skills\inventor-automation-skill"
+cd "$env:USERPROFILE\.gemini\antigravity\skills\inventor-automation-skill"
+powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
+```
+
+*(Alternatively, for a single workspace, clone into `<your-workspace>\.agents\skills\inventor-automation-skill`.)*
+
+#### Step 2 — Register the MCP Server
+Open `%USERPROFILE%\.gemini\antigravity\mcp_config.json` and add `inventor-mcp` (use `\\` for Windows paths in JSON):
 
 ```json
 {
   "mcpServers": {
     "inventor-mcp": {
-      "command": "D:\\Antigravity\\CAD-CAM-CAE\\Inventor-Automation\\inventor-automation-skill\\.venv\\Scripts\\python.exe",
+      "command": "<SKILL_DIR>\\.venv\\Scripts\\python.exe",
       "args": [
         "-B",
-        "D:\\Antigravity\\CAD-CAM-CAE\\Inventor-Automation\\inventor-automation-skill\\mcp-server\\server.py"
+        "<SKILL_DIR>\\mcp-server\\server.py"
       ],
       "env": {
         "INV_MCP_DISCOVERY": "search",
+        "INV_WORKSPACE_DIR": "C:\\Users\\<YourName>\\Documents\\CAD-Workspace\\Inventor",
         "PYTHONUTF8": "1",
         "PYTHONUNBUFFERED": "1"
       }
@@ -178,6 +208,73 @@ Always point your MCP client to the repository's `.venv\Scripts\python.exe` and 
   }
 }
 ```
+
+Restart Antigravity (or reload MCP servers) and start a new conversation.
+
+</details>
+
+<details open>
+<summary><strong>🟠 Claude Code (CLI / IDE)</strong></summary>
+
+#### Step 1 — Install the Skill (User-Wide or Project-Level)
+Clone into Claude Code's user skills directory:
+
+```powershell
+git clone --recurse-submodules https://github.com/gennhan/inventor-automation-skill.git "$env:USERPROFILE\.claude\skills\inventor-automation-skill"
+cd "$env:USERPROFILE\.claude\skills\inventor-automation-skill"
+powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
+```
+
+*(For project-only scope, clone into `<your-project>\.claude\skills\inventor-automation-skill`.)*
+
+#### Step 2 — Register the MCP Server via CLI
+Run the `claude mcp add` command printed by `scripts/setup.ps1` (or fill in your paths below):
+
+```powershell
+claude mcp add inventor-mcp -s user `
+  -e INV_MCP_DISCOVERY=search `
+  -e INV_WORKSPACE_DIR="$env:USERPROFILE\Documents\CAD-Workspace\Inventor" `
+  -e PYTHONUTF8=1 `
+  -e PYTHONUNBUFFERED=1 `
+  -- "$env:USERPROFILE\.claude\skills\inventor-automation-skill\.venv\Scripts\python.exe" `
+  -B "$env:USERPROFILE\.claude\skills\inventor-automation-skill\mcp-server\server.py"
+```
+
+Verify registration with `claude mcp list`.
+
+</details>
+
+<details>
+<summary><strong>🟤 Claude Desktop</strong></summary>
+
+#### Step 1 — Clone & Run Setup
+Clone the repo to any permanent local folder (e.g., `C:\Tools\inventor-automation-skill`) and run `scripts/setup.ps1`.
+
+#### Step 2 — Register the MCP Server
+Open `%APPDATA%\Claude\claude_desktop_config.json` and add `inventor-mcp`:
+
+```json
+{
+  "mcpServers": {
+    "inventor-mcp": {
+      "command": "C:\\Tools\\inventor-automation-skill\\.venv\\Scripts\\python.exe",
+      "args": [
+        "-B",
+        "C:\\Tools\\inventor-automation-skill\\mcp-server\\server.py"
+      ],
+      "env": {
+        "INV_MCP_DISCOVERY": "search",
+        "INV_WORKSPACE_DIR": "C:\\Users\\<YourName>\\Documents\\CAD-Workspace\\Inventor",
+        "PYTHONUTF8": "1",
+        "PYTHONUNBUFFERED": "1"
+      }
+    }
+  }
+}
+```
+
+#### Step 3 — Load Skill Instructions in Claude Desktop
+Restart Claude Desktop completely (check the Windows system tray to ensure it exited). To give Claude Desktop the full TCVN/ISO engineering workflow rules, create a **Claude Project** and add `SKILL.md` (and optionally `references/modeling_drafting_lessons.md`) to Project Knowledge.
 
 </details>
 
@@ -189,13 +286,14 @@ Always point your MCP client to the repository's `.venv\Scripts\python.exe` and 
   "servers": {
     "inventor-mcp": {
       "type": "stdio",
-      "command": "D:\\Antigravity\\CAD-CAM-CAE\\Inventor-Automation\\inventor-automation-skill\\.venv\\Scripts\\python.exe",
+      "command": "<SKILL_DIR>\\.venv\\Scripts\\python.exe",
       "args": [
         "-B",
-        "D:\\Antigravity\\CAD-CAM-CAE\\Inventor-Automation\\inventor-automation-skill\\mcp-server\\server.py"
+        "<SKILL_DIR>\\mcp-server\\server.py"
       ],
       "env": {
         "INV_MCP_DISCOVERY": "search",
+        "INV_WORKSPACE_DIR": "C:\\Users\\<YourName>\\Documents\\CAD-Workspace\\Inventor",
         "PYTHONUTF8": "1",
         "PYTHONUNBUFFERED": "1"
       }
@@ -206,23 +304,48 @@ Always point your MCP client to the repository's `.venv\Scripts\python.exe` and 
 
 </details>
 
-<details>
-<summary><strong>🟠 Claude Code CLI</strong></summary>
+### Environment Variables Reference
 
-```powershell
-claude mcp add inventor-mcp `
-  -e INV_MCP_DISCOVERY=search `
-  -e PYTHONUTF8=1 `
-  -e PYTHONUNBUFFERED=1 `
-  -- "D:\Antigravity\CAD-CAM-CAE\Inventor-Automation\inventor-automation-skill\.venv\Scripts\python.exe" `
-  -B "D:\Antigravity\CAD-CAM-CAE\Inventor-Automation\inventor-automation-skill\mcp-server\server.py"
-```
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `INV_MCP_DISCOVERY` | `search` | `search` exposes 3 meta-tools (`inv_search_tools`, `inv_describe_tool`, `inv_call_tool`) to save context; `full` exposes all 118 tools directly. |
+| `INV_CAD_WORKSPACE` / `INV_WORKSPACE_DIR` | `%USERPROFILE%\Documents\CAD-Workspace\Inventor` | Required output root for all `.ipt`, `.iam`, `.idw`, `.step`, `.pdf`, `.dxf`, `.png`, and report files. Keeps the Git repo 100% clean. |
+| `INV_DRAWING_TEMPLATE` | Auto-resolved (`TTCN-Arial - Inventor 2021.idw` → `ISO.idw`) | Optional explicit path to a custom company `.idw` or `.dwg` drawing template. |
+| `INV_MCP_APPROVAL` | `auto` (`task` in search mode) | Governance approval mode (`auto`, `task`, `server`, `client`, `elicit`, `off`). |
+| `PYTHONUTF8` / `PYTHONUNBUFFERED` | `1` / `1` | Ensures UTF-8 Vietnamese TCVN text and unbuffered MCP stdio communication on Windows. |
 
-</details>
+---
 
-> [!TIP]
-> **First Prompt to Test Your Setup:** Open Autodesk Inventor 2021, start a fresh chat in your MCP-enabled IDE, and run:
-> *"Use `inventor-mcp` to check the live Inventor connection, active project, and available templates."*
+## 🧪 Usage & Testing Guide
+
+Open **Autodesk Inventor** first (wait until it finishes loading the home screen), open a fresh chat in **Antigravity** or **Claude**, and run through these progressive test prompts:
+
+### Level 1 — Connection & Environment Smoke Test (30 seconds)
+> *"Use `inventor-mcp` to run `inv_doctor` and `inv_capability_probe`. Report my Autodesk Inventor version, active `.ipj` project, detected Metric templates, and CAD workspace path."*
+
+**Expected result:** `inv_doctor` reports `pass` across Python, dependencies, workspace writability, COM attachment, templates, and STEP/PDF translators.
+
+### Level 2 — 3D Parametric Part + TCVN 2D Drawing + Visual Audit (2–3 minutes)
+> *"Use `inventor-automation-skill` to create a 120×80×10 mm rectangular mounting flange in C45 steel with a central Ø24 through bore and four Ø9 mounting holes on a 90×50 mm pattern. Save it to my CAD workspace, run `inv_review_model` to inspect the 3D PNGs, then generate an A3 First-Angle TCVN 2D drawing with dimensions, ISO 2768-mK technical requirements, PDF export, and `inv_review_drawing` audit."*
+
+**Expected result:** Native `.ipt`, `.step`, `.idw`, `.pdf`, and multi-angle 3D/2D review PNGs saved inside your `CAD-Workspace\Inventor` folder, with zero rebuild errors.
+
+### Level 3 — Sheet Metal, Standard Parts, or Offline Engineering Checks
+> *"Run an offline DFM review (`inv_dfm_review`) and DRC check (`inv_design_rule_check` with `machined_bracket` profile) on a 6061-T6 aluminum bracket with 2.5 mm minimum wall thickness and M6 tapped holes."*
+
+> *"Create a 2.0 mm stainless steel L-bracket using the sheet metal tools, generate its Flat Pattern, and export a laser-ready DXF into my CAD workspace."*
+
+---
+
+## 🛠️ Troubleshooting
+
+| Symptom | Root Cause | Fix |
+| :--- | :--- | :--- |
+| `MK_E_UNAVAILABLE (-2147221021)` | UAC privilege mismatch between Inventor and AI client, or Inventor is not running | Open Autodesk Inventor as a normal user (not Administrator) and run Antigravity/Claude at the same privilege level. |
+| `Missing required files: standards/SKILL.md` | Cloned without `--recurse-submodules` | Run `git submodule update --init --recursive` inside the repo folder. |
+| `Artifact path ... is outside the allowed CAD workspace root` | Output targeted a path outside `INV_WORKSPACE_DIR` (or inside the Git repo) | Save all generated CAD files inside your configured `CAD-Workspace\Inventor` directory, or set `INV_WORKSPACE_DIR` in your MCP config. |
+| Company template `TTCN-Arial - Inventor 2021.idw` not found | Custom company `.idw` template is not installed on the test PC | Automatic fallback to Inventor's `ISO.idw` works out of the box; optionally set `INV_DRAWING_TEMPLATE` to point to your own `.idw` template. |
+| MCP server fails to start in Claude / Antigravity | Wrong Python path or unescaped backslashes in JSON | Run `scripts/setup.ps1` and copy the exact JSON snippet (all Windows backslashes must be doubled `\\` in JSON). |
 
 ---
 
@@ -232,11 +355,11 @@ Verified directly against **Autodesk Inventor 2021.2 (Build 252289000, Major 25)
 
 | Verification Suite | Scope | Result | Highlights |
 | :--- | :--- | :---: | :--- |
-| **Offline Regression (`pytest`)** | Core scripts, COM hotfixes, v1.1.0–v1.2.0 quality | ![175 PASS](https://img.shields.io/badge/175_Tests-PASS-2EA043?style=flat-square) | Zero failures, `validate_skill.py` exit `0` |
+| **Offline Regression (`pytest`)** | Core scripts, COM hotfixes, v1.1.0–v1.2.0 quality | ![186 PASS](https://img.shields.io/badge/186_Tests-PASS-2EA043?style=flat-square) | Zero failures, `validate_skill.py` exit `0`, STV `run_tests.py` PASS |
 | **Live Block 1** | C45 Part → TCVN Drawing → GD&T → PDF Audit | ![14/14 PASS](https://img.shields.io/badge/14%2F14_Steps-PASS-2EA043?style=flat-square) | First-Angle, `ISO 2768-mK`, `Datum A`, `Flatness 0,05`, `Ra 3,2` |
 | **Live Block 2** | Sheet Metal → Assembly → `MODIFY_BK` → Release | ![24/24 PASS](https://img.shields.io/badge/24%2F24_Steps-PASS-2EA043?style=flat-square) | Flat DXF, 0 interference, BOM CSV, `PartsList`, STEP/PDF/SHA-256 |
 | **Live Block 3** | Gears, Spring, Sprocket, STL Mesh, Motion | ![11/11 PASS](https://img.shields.io/badge/11%2F11_Steps-PASS-2EA043?style=flat-square) | `Z20`/`Z40` involute gears, spring volume match, `0°→90°` sweep |
-| **Native MCP E2E (`v1.1.0`)** | Agent-orchestrated `flange_c45` full pipeline | ![100/100](https://img.shields.io/badge/3D_%26_2D-100%2F100-2EA043?style=flat-square) | `inv_review_model` 100/100, `inv_review_drawing` 100/100 |
+| **Native MCP E2E (`v1.1.0–v1.2.0`)** | `flange_c45`, `LJT05.13`, `LJT05.06`, `LJT04.30` | ![100/100](https://img.shields.io/badge/3D_%26_2D-100%2F100-2EA043?style=flat-square) | Full 3D rebuild health, associative TCVN drawings, visual PNG QA |
 
 ---
 
@@ -244,16 +367,28 @@ Verified directly against **Autodesk Inventor 2021.2 (Build 252289000, Major 25)
 
 ```text
 inventor-automation-skill/
-├── .agents/                  # Agent MCP configuration templates
-├── .vscode/                  # VS Code / Copilot Workspace MCP config
 ├── mcp-server/
-│   └── server.py             # Stdio MCP Server (search-based tool discovery)
+│   ├── server.py             # Stdio MCP Server (search-based progressive discovery)
+│   ├── gate.py / policy.py   # Fail-closed READ/WRITE/DESTRUCTIVE governance
+│   ├── approval.py           # HMAC-SHA256 per-call signed write grants
+│   ├── artifact_access.py    # Workspace-confined opaque artifact reader
+│   └── document_identity.py  # Active document target binding
+├── profiles/drc/             # Industry Design Rule Check JSON profiles
+├── references/
+│   ├── inventor-api-matrix.md       # Major 25–31 capability matrix
+│   ├── tcvn_mechanical.md           # TCVN / ISO drafting standards bridge
+│   ├── company_template_vba_spec.md # TTCN-Arial title block & VBA spec
+│   ├── modeling_drafting_lessons.md # Living 3D/2D COM & layout playbook
+│   └── clone_port_map.md            # SolidWorks-to-Inventor 100% parity map
 ├── scripts/
-│   ├── inv_connect.py        # COM session attach, UAC diagnostics & doctor
+│   ├── setup.ps1             # One-command Windows installer & MCP config generator
+│   ├── inv_connect.py        # COM session attach, MMGS helpers & workspace guard
+│   ├── inv_doctor.py         # Environment, COM, .ipj & template diagnostics
 │   ├── inv_part.py           # Solid modeling, sketches, driving dims & HoleFeatures
 │   ├── inv_sheet_metal.py    # Sheet metal rules, flanges, cuts & FlatPattern DXF
 │   ├── inv_assembly.py       # Occurrences, constraints, interference & BOM
 │   ├── inv_drawing.py        # TCVN template setup, First-Angle auto-layout & annotations
+│   ├── inv_drawing_helpers.py# Verified 2D/3D COM helper utilities
 │   ├── inv_gdt_annotation.py # Datum, FCF, surface texture symbols & YCKT notes
 │   ├── inv_drawing_package.py# PartsList (MODIFY_BK), Auto Balloons & sheet syncing
 │   ├── inv_drawing_review.py # STV C10 checklist, layout collisions & PyMuPDF audit
@@ -262,8 +397,9 @@ inventor-automation-skill/
 │   ├── inv_motion.py         # Kinematic constraint sweeps & trace validation
 │   ├── inv_delivery.py       # Pack & Go, neutral exports & SHA-256 manifest
 │   └── validate_skill.py     # Repository integrity & compliance validator
-├── standards/                # Read-only STV / TCVN / ISO engineering references
+├── standards/                # Read-only STV Mechanical Standard git submodule
 ├── tests/                    # Automated pytest regression & COM hotfix suites
+├── requirements.txt          # Python 3.13+ dependencies
 └── SKILL.md                  # Agent skill specification & engineering workflow rules
 ```
 
@@ -284,7 +420,7 @@ inventor-automation-skill/
 
 - [x] **`v1.0.1-live-verified`** — 118 tools verified live across Blocks 1–3 on Inventor 2021 (Major 25) with 6 COM hotfixes.
 - [x] **`v1.1.0`** — Automatic driving sketch dimensions, native `HoleFeatures`, Major 25 `Centermarks`/`HoleThreadNotes`, and safe default `Ra (√)` border margin (`100/100` 3D & 2D audits).
-- [ ] **`v1.2.0`** — Auto-deduplication between retrieved hole diameters and `HoleThreadNotes`, automatic hole-count prefixes (`4×Ø9`), and locale-independent `<MASS>` comma formatting.
+- [x] **`v1.2.0`** — Living 3D/2D self-learning lessons playbook, `inv_drawing_helpers.py` COM utilities, portable CAD workspace auto-resolution, one-command `scripts/setup.ps1`, and full Antigravity / Claude Code / Claude Desktop onboarding guides.
 - [ ] **`v1.3.0`** — Inventor 2022–2027 (`Major 26–31`) live verification for `ModelStates`, `MarkFeature`, and `replace_bom_view`.
 
 ---

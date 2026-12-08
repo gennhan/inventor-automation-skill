@@ -680,3 +680,28 @@ def test_mcp_server_discovery_modes_and_dispatch(
     )
     assert cap_denied["ok"] is False
     assert "outside the allowed CAD workspace" in cap_denied["error"]
+
+
+def test_portable_workspace_root_resolution(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Verify inv_connect and artifact_access share consistent env precedence and portable defaults."""
+    import artifact_access  # noqa: E402
+
+    ws_a = tmp_path / "ws_a"
+    ws_b = tmp_path / "ws_b"
+    ws_a.mkdir()
+    ws_b.mkdir()
+
+    # INV_CAD_WORKSPACE takes precedence over INV_WORKSPACE_DIR in both modules
+    monkeypatch.setenv("INV_CAD_WORKSPACE", str(ws_a))
+    monkeypatch.setenv("INV_WORKSPACE_DIR", str(ws_b))
+    assert inv_connect.get_cad_workspace_root() == ws_a.resolve()
+    assert artifact_access.default_workspace_root() == ws_a.resolve()
+
+    # INV_WORKSPACE_DIR works when INV_CAD_WORKSPACE is unset
+    monkeypatch.delenv("INV_CAD_WORKSPACE", raising=False)
+    assert inv_connect.get_cad_workspace_root() == ws_b.resolve()
+    assert artifact_access.default_workspace_root() == ws_b.resolve()
+
+    # Without env overrides, both agree on the resolved default path
+    monkeypatch.delenv("INV_WORKSPACE_DIR", raising=False)
+    assert inv_connect.get_cad_workspace_root() == artifact_access.default_workspace_root()

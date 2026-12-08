@@ -18,7 +18,12 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-DEFAULT_WORKSPACE_ROOT = Path(r"D:\Antigravity\CAD-CAM-CAE\CAD-Workspace\Inventor")
+_LEGACY_WORKSPACE_ROOT = Path(r"D:\Antigravity\CAD-CAM-CAE\CAD-Workspace\Inventor")
+DEFAULT_WORKSPACE_ROOT = (
+    _LEGACY_WORKSPACE_ROOT
+    if _LEGACY_WORKSPACE_ROOT.exists()
+    else (Path.home() / "Documents" / "CAD-Workspace" / "Inventor")
+)
 
 INVENTOR_DELIVERY_EXTENSIONS: frozenset[str] = frozenset(
     {
@@ -77,7 +82,7 @@ _OUTPUT_CONTAINER_KEYS = frozenset({"outputs", "artifacts", "previews", "preview
 
 def default_workspace_root() -> Path:
     """Resolve the allowed CAD workspace root from env overrides or default path."""
-    for env_key in ("INV_WORKSPACE_DIR", "INV_CAD_WORKSPACE"):
+    for env_key in ("INV_CAD_WORKSPACE", "INV_WORKSPACE_DIR"):
         raw = os.environ.get(env_key, "").strip()
         if raw:
             return Path(raw).expanduser().resolve()

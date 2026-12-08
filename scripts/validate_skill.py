@@ -22,8 +22,12 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 REQUIRED_FILES = [
     "SKILL.md",
+    "README.md",
+    "requirements.txt",
     # STV Mechanical Standard git submodule (v1.1.0+)
     "standards/SKILL.md",
+    # Windows onboarding & setup helper
+    "scripts/setup.ps1",
     # Phase 0 core COM & diagnostics
     "scripts/inv_enums.py",
     "scripts/inv_connect.py",
@@ -95,6 +99,7 @@ REQUIRED_FILES = [
     # References & DRC profiles
     "references/inventor-api-matrix.md",
     "references/tcvn_mechanical.md",
+    "references/company_template_vba_spec.md",
     "references/modeling_drafting_lessons.md",
     "references/clone_port_map.md",
     "profiles/drc/machined_bracket.json",

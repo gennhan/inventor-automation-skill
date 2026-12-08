@@ -23,11 +23,11 @@ This skill provides a standalone, 100% technical English Python COM automation t
 
 | Boundary | Path / Rule |
 | :--- | :--- |
-| **Skill & Code Repository** | `D:\Antigravity\CAD-CAM-CAE\Inventor-Automation\inventor-automation-skill` |
-| **Python Runtime** | `.\.venv\Scripts\python.exe` (Python 3.13+ with `pywin32`, `comtypes`, `mcp`, `pydantic`, `pytest`) |
-| **CAD Output Root** | `D:\Antigravity\CAD-CAM-CAE\CAD-Workspace\Inventor` (configurable via `INV_WORKSPACE_DIR` or `INV_CAD_WORKSPACE`) |
-| **Artifact Isolation Rule** | **NEVER** write `.ipt`, `.iam`, `.idw`, `.dwg`, `.step`, `.stp`, `.pdf`, `.png`, report JSONs, or scratch logs inside the Git repository. All generated CAD models, drawings, exports, reports, and viewport captures MUST reside under `CAD-Workspace\Inventor`. |
-| **Cross-Repo Isolation** | **NEVER** modify, write, or delete files outside this repository (especially `Solidworks-Automation\`). |
+| **Skill & Code Repository** | `<SKILL_REPO_ROOT>` (cloned with `git clone --recurse-submodules`) |
+| **Python Runtime** | `.\.venv\Scripts\python.exe` (Python 3.13+ with `pywin32`, `comtypes`, `mcp`, `pydantic`, `PyMuPDF`, `pytest`) |
+| **CAD Output Root** | `%USERPROFILE%\Documents\CAD-Workspace\Inventor` by default (override via `INV_CAD_WORKSPACE` or `INV_WORKSPACE_DIR`) |
+| **Artifact Isolation Rule** | **NEVER** write `.ipt`, `.iam`, `.idw`, `.dwg`, `.step`, `.stp`, `.pdf`, `.png`, report JSONs, or scratch logs inside the Git repository. All generated CAD models, drawings, exports, reports, and viewport captures MUST reside under the configured `CAD-Workspace\Inventor` directory. |
+| **Cross-Repo Isolation** | **NEVER** modify, write, or delete files outside this repository and the configured CAD workspace. |
 | **Language Policy** | **100% technical English** in all code, docs, schemas, JSON outputs, logs, and MCP metadata (zero CJK characters). |
 
 ### Live Inspection Defaults
@@ -96,6 +96,12 @@ Always run `inv_capability_probe` before invoking any post-2021 Inventor API:
 
 ## 4. Quick Start & Mandatory Preflight Sequence
 
+For first-time Windows setup (creating `.venv`, initializing the `standards/` submodule, verifying tests, and generating MCP configs for Antigravity / Claude Code / Claude Desktop), run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
+```
+
 Before executing any Autodesk Inventor modeling, drawing, or export task, run:
 
 ```powershell
@@ -157,6 +163,7 @@ Or via MCP discovery (`inv_call_tool`):
 | TCVN / ISO mechanical drafting standards (`STV v1.1.0`) | `standards/scripts/*.py` | `references/tcvn_mechanical.md`, `standards/SKILL.md` |
 | SolidWorks-to-Inventor 100% parity audit map | - | `references/clone_port_map.md` |
 | Living 3D/2D lessons-learned playbook & job retrospective log | `references/modeling_drafting_lessons.md` | Read before every 3D/2D job; update after every verified job |
+| Windows setup & MCP config generator | `scripts/setup.ps1` | One-command `.venv`, submodule & client config helper |
 | Static skill integrity & English-only check | `scripts/validate_skill.py` | CI / pre-commit check |
 
 ---
