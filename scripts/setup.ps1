@@ -58,26 +58,37 @@ Write-Host "Workspace  : $WorkspaceDir"
 Write-Host "Clients    : $Clients"
 Write-Host ""
 
-# 1. Locate Python 3.13+
+# 1. Locate Python 3.13+ (prefer 3.13 first for guaranteed prebuilt Windows wheels)
 function Resolve-Python313 {
     param([string]$ExplicitExe)
     $candidates = @()
     if (-not [string]::IsNullOrWhiteSpace($ExplicitExe)) {
         $candidates += ,@($ExplicitExe, @())
     }
-    $candidates += ,@("py", @("-3.14"))
     $candidates += ,@("py", @("-3.13"))
-    $candidates += ,@("py", @("-3"))
+
+    $known313 = @(
+        (Join-Path $env:LOCALAPPDATA "Programs\Python\Python313\python.exe"),
+        "C:\Program Files\Python313\python.exe",
+        "C:\Python313\python.exe"
+    )
+    foreach ($p in $known313) {
+        if (Test-Path $p) {
+            $candidates += ,@($p, @())
+        }
+    }
+
     $candidates += ,@("python", @())
     $candidates += ,@("python3", @())
+    $candidates += ,@("py", @("-3"))
+    $candidates += ,@("py", @("-3.14"))
 
-    $knownDirs = @(
+    $known314 = @(
         (Join-Path $env:LOCALAPPDATA "Programs\Python\Python314\python.exe"),
-        (Join-Path $env:LOCALAPPDATA "Programs\Python\Python313\python.exe"),
         "C:\Program Files\Python314\python.exe",
-        "C:\Program Files\Python313\python.exe"
+        "C:\Python314\python.exe"
     )
-    foreach ($p in $knownDirs) {
+    foreach ($p in $known314) {
         if (Test-Path $p) {
             $candidates += ,@($p, @())
         }
@@ -149,12 +160,7 @@ if (-not (Test-Path $VenvPython)) {
 }
 
 Write-Host "[3/6] Installing Python dependencies from requirements.txt ..." -ForegroundColor Yellow
-try {
-    & $VenvPython -m pip install --upgrade pip --quiet 2>$null
-} catch {
-    # Non-fatal if pip self-upgrade is skipped
-}
-& $VenvPython -m pip install -r (Join-Path $RepoRoot "requirements.txt") --quiet
+& $VenvPython -m pip install --disable-pip-version-check --timeout 60 --retries 5 -r (Join-Path $RepoRoot "requirements.txt")
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Failed to install dependencies from requirements.txt."
     exit 1
