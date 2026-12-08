@@ -65,8 +65,23 @@ function Resolve-Python313 {
     if (-not [string]::IsNullOrWhiteSpace($ExplicitExe)) {
         $candidates += ,@($ExplicitExe, @())
     }
+    $candidates += ,@("py", @("-3.14"))
     $candidates += ,@("py", @("-3.13"))
+    $candidates += ,@("py", @("-3"))
     $candidates += ,@("python", @())
+    $candidates += ,@("python3", @())
+
+    $knownDirs = @(
+        (Join-Path $env:LOCALAPPDATA "Programs\Python\Python314\python.exe"),
+        (Join-Path $env:LOCALAPPDATA "Programs\Python\Python313\python.exe"),
+        "C:\Program Files\Python314\python.exe",
+        "C:\Program Files\Python313\python.exe"
+    )
+    foreach ($p in $knownDirs) {
+        if (Test-Path $p) {
+            $candidates += ,@($p, @())
+        }
+    }
 
     foreach ($cand in $candidates) {
         $cmd = $cand[0]
@@ -74,7 +89,9 @@ function Resolve-Python313 {
         try {
             $verText = & $cmd @prefixArgs -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}|{sys.executable}')" 2>$null
             if ($LASTEXITCODE -eq 0 -and $verText) {
-                $parts = $verText.Trim().Split("|")
+                $firstLine = ($verText | Select-Object -First 1).ToString().Trim()
+                if ($firstLine -notlike "*|*") { continue }
+                $parts = $firstLine.Split("|")
                 $verParts = $parts[0].Split(".")
                 $major = [int]$verParts[0]
                 $minor = [int]$verParts[1]
@@ -94,7 +111,7 @@ function Resolve-Python313 {
 
 $pyInfo = Resolve-Python313 -ExplicitExe $PythonExe
 if ($null -eq $pyInfo) {
-    Write-Error "Python 3.13+ is required but was not found. Install Python 3.13+ from https://www.python.org/downloads/windows/ or pass -PythonExe <path>."
+    Write-Error "Python 3.13+ is required but was not found. Install it with 'winget install --id Python.Python.3.13 -e' (or https://www.python.org/downloads/windows/), restart PowerShell, and re-run."
     exit 1
 }
 Write-Host "[1/6] Python $($pyInfo.Version) detected: $($pyInfo.Executable)" -ForegroundColor Green
@@ -132,7 +149,11 @@ if (-not (Test-Path $VenvPython)) {
 }
 
 Write-Host "[3/6] Installing Python dependencies from requirements.txt ..." -ForegroundColor Yellow
-& $VenvPython -m pip install --upgrade pip --quiet
+try {
+    & $VenvPython -m pip install --upgrade pip --quiet 2>$null
+} catch {
+    # Non-fatal if pip self-upgrade is skipped
+}
 & $VenvPython -m pip install -r (Join-Path $RepoRoot "requirements.txt") --quiet
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Failed to install dependencies from requirements.txt."

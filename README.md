@@ -33,7 +33,7 @@
 <p>
   <img src="https://img.shields.io/badge/Live_COM_Verification-49%2F49_PASS-2EA043?style=flat-square" alt="49/49 Live Pass" />
   <img src="https://img.shields.io/badge/3D_%26_2D_Audit-100%2F100_PASS-2EA043?style=flat-square" alt="100/100 Audit" />
-  <img src="https://img.shields.io/badge/Unit_Tests-188_Passing-2F81F7?style=flat-square&logo=pytest&logoColor=white" alt="Pytest Passing" />
+  <img src="https://img.shields.io/badge/Unit_Tests-189_Passing-2F81F7?style=flat-square&logo=pytest&logoColor=white" alt="Pytest Passing" />
   <img src="https://img.shields.io/badge/Standards-TCVN_%7C_ISO_2768--mK_%7C_ISO_1101-DA251D?style=flat-square" alt="TCVN ISO Standards" />
   <img src="https://img.shields.io/badge/Platform-Windows_COM_(pywin32)-0078D6?style=flat-square&logo=windows&logoColor=white" alt="Windows COM" />
 </p>
@@ -104,7 +104,7 @@ flowchart LR
 * **One-Command Zero-Friction Installer (`install.ps1` + `scripts/setup.ps1` + `scripts/configure_mcp.py`):** Run a single PowerShell command to clone with `standards/`, provision Python 3.13 `.venv`, link the Skill via Windows junctions, and automatically merge `inventor-mcp` (with timestamped `.bak` backups) into **Antigravity**, **Claude Code**, **Claude Desktop**, and **OpenAI Codex**.
 * **Portable Workspace Auto-Resolution:** `scripts/inv_connect.py` and `mcp-server/artifact_access.py` now share unified `INV_CAD_WORKSPACE` / `INV_WORKSPACE_DIR` precedence and automatically fall back to `%USERPROFILE%\Documents\CAD-Workspace\Inventor` on any Windows workstation.
 * **Living 3D/2D Self-Learning Playbook (`references/modeling_drafting_lessons.md`):** Distilled from real production cast-iron parts (`LJT05.13` Bracket, `LJT05.06` Crank, `LJT04.30` Half Coupling) covering `WorkAxis` hidden hole centerlines, `KTM` `<MASS>` caching, TCVN local material duplication, COM leader-point ordering, and First-Angle section orientation.
-* **Reusable 2D Drawing Helpers & Audit Fixes (`scripts/inv_drawing_helpers.py`):** Verified helpers for arc chaining (`arc_endpoint_near`), `ensure_part_mass_cached`, `position_unaligned_section_view`, `format_revolved_bore_dim_text`, `format_aigdt_countersink_text`, and `v1.2.0` audit hardening (`188` passing unit tests).
+* **Reusable 2D Drawing Helpers & Audit Fixes (`scripts/inv_drawing_helpers.py`):** Verified helpers for arc chaining (`arc_endpoint_near`), `ensure_part_mass_cached`, `position_unaligned_section_view`, `format_revolved_bore_dim_text`, `format_aigdt_countersink_text`, and `v1.2.0` audit hardening (`189` passing unit tests).
 
 ---
 
@@ -124,11 +124,13 @@ flowchart LR
 
 ### 2. Option A — One-Command Full Install (Skill + Auto MCP Config) ⭐ Recommended
 
-Open **Windows PowerShell** (standard user, **not** Administrator) and run **this single command**:
+Open **Windows PowerShell** (standard user, **not** Administrator) and run **this single command** (`irm` and `iex` are built-in Windows PowerShell commands — nothing extra to install):
 
 ```powershell
 irm https://raw.githubusercontent.com/gennhan/inventor-automation-skill/main/install.ps1 | iex
 ```
+
+*(Works in **both** Command Prompt `cmd` and PowerShell: `powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-RestMethod https://raw.githubusercontent.com/gennhan/inventor-automation-skill/main/install.ps1 | Invoke-Expression"`)*
 
 **What this single command does automatically:**
 1. Clones `inventor-automation-skill` (with the `standards/` STV submodule) into `%USERPROFILE%\inventor-automation-skill` (or updates it if already installed).
@@ -359,7 +361,7 @@ Verified directly against **Autodesk Inventor 2021.2 (Build 252289000, Major 25)
 
 | Verification Suite | Scope | Result | Highlights |
 | :--- | :--- | :---: | :--- |
-| **Offline Regression (`pytest`)** | Core scripts, COM hotfixes, v1.1.0–v1.2.0 quality | ![188 PASS](https://img.shields.io/badge/188_Tests-PASS-2EA043?style=flat-square) | Zero failures, `validate_skill.py` exit `0`, STV `run_tests.py` PASS |
+| **Offline Regression (`pytest`)** | Core scripts, COM hotfixes, v1.1.0–v1.2.0 quality | ![189 PASS](https://img.shields.io/badge/189_Tests-PASS-2EA043?style=flat-square) | Zero failures, `validate_skill.py` exit `0`, STV `run_tests.py` PASS |
 | **Live Block 1** | C45 Part → TCVN Drawing → GD&T → PDF Audit | ![14/14 PASS](https://img.shields.io/badge/14%2F14_Steps-PASS-2EA043?style=flat-square) | First-Angle, `ISO 2768-mK`, `Datum A`, `Flatness 0,05`, `Ra 3,2` |
 | **Live Block 2** | Sheet Metal → Assembly → `MODIFY_BK` → Release | ![24/24 PASS](https://img.shields.io/badge/24%2F24_Steps-PASS-2EA043?style=flat-square) | Flat DXF, 0 interference, BOM CSV, `PartsList`, STEP/PDF/SHA-256 |
 | **Live Block 3** | Gears, Spring, Sprocket, STL Mesh, Motion | ![11/11 PASS](https://img.shields.io/badge/11%2F11_Steps-PASS-2EA043?style=flat-square) | `Z20`/`Z40` involute gears, spring volume match, `0°→90°` sweep |

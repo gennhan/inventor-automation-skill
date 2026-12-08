@@ -219,6 +219,17 @@ def link_skill_directory(repo_root: Path, target_dir: Path) -> dict[str, Any]:
 
     target_dir.parent.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
+        try:
+            import _winapi  # type: ignore[import-not-found]
+
+            if hasattr(_winapi, "CreateJunction"):
+                _winapi.CreateJunction(str(repo_resolved), str(target_dir))
+                return {"skill_path": str(target_dir), "status": "linked"}
+        except OSError as exc:
+            raise RuntimeError(
+                f"Failed to create directory junction '{target_dir}' -> '{repo_resolved}': {exc}"
+            ) from exc
+
         proc = subprocess.run(
             ["cmd", "/c", "mklink", "/J", str(target_dir), str(repo_resolved)],
             capture_output=True,

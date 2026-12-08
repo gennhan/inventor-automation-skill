@@ -145,3 +145,32 @@ def test_auto_detection_selects_present_clients_or_sensible_defaults(tmp_path: P
         appdata_dir=appdata,
     )
     assert list(res["clients"].keys()) == ["codex"]
+
+
+def test_configure_handles_spaces_and_vietnamese_user_paths(tmp_path: Path) -> None:
+    """Ensure junction creation and JSON/TOML config work with spaces & Unicode usernames."""
+    base = tmp_path / "Nguyen Van A (CAD)"
+    base.mkdir()
+    repo, py_exe, ws = _make_fake_repo(base)
+    home = base / "Người Dùng"
+    appdata = base / "App Data"
+    home.mkdir()
+    appdata.mkdir()
+
+    res = configure_mcp.configure_clients(
+        repo_root=repo,
+        workspace_dir=ws,
+        clients=["all"],
+        python_exe=py_exe,
+        user_home=home,
+        appdata_dir=appdata,
+    )
+    assert res["ok"] is True
+    assert (home / ".gemini" / "antigravity" / "skills" / "inventor-automation-skill" / "SKILL.md").is_file()
+    assert (home / ".claude" / "skills" / "inventor-automation-skill" / "SKILL.md").is_file()
+    assert (home / ".agents" / "skills" / "inventor-automation-skill" / "SKILL.md").is_file()
+
+    codex_parsed = tomllib.loads((home / ".codex" / "config.toml").read_text(encoding="utf-8"))
+    assert codex_parsed["mcp_servers"]["inventor-mcp"]["command"] == str(py_exe.resolve())
+    assert codex_parsed["mcp_servers"]["inventor-mcp"]["env"]["INV_WORKSPACE_DIR"] == str(ws.resolve())
+
