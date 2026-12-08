@@ -24,10 +24,12 @@ REQUIRED_FILES = [
     "SKILL.md",
     "README.md",
     "requirements.txt",
+    "install.ps1",
     # STV Mechanical Standard git submodule (v1.1.0+)
     "standards/SKILL.md",
-    # Windows onboarding & setup helper
+    # Windows onboarding & auto-configuration helpers
     "scripts/setup.ps1",
+    "scripts/configure_mcp.py",
     # Phase 0 core COM & diagnostics
     "scripts/inv_enums.py",
     "scripts/inv_connect.py",

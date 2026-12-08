@@ -96,7 +96,13 @@ Always run `inv_capability_probe` before invoking any post-2021 Inventor API:
 
 ## 4. Quick Start & Mandatory Preflight Sequence
 
-For first-time Windows setup (creating `.venv`, initializing the `standards/` submodule, verifying tests, and generating MCP configs for Antigravity / Claude Code / Claude Desktop), run:
+For one-command Windows installation (cloning with `standards/`, creating `.venv`, linking the Skill, and automatically configuring `inventor-mcp` for Antigravity, Claude Code, Claude Desktop, and OpenAI Codex), run:
+
+```powershell
+irm https://raw.githubusercontent.com/gennhan/inventor-automation-skill/main/install.ps1 | iex
+```
+
+Or from an existing local clone:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
@@ -163,7 +169,7 @@ Or via MCP discovery (`inv_call_tool`):
 | TCVN / ISO mechanical drafting standards (`STV v1.1.0`) | `standards/scripts/*.py` | `references/tcvn_mechanical.md`, `standards/SKILL.md` |
 | SolidWorks-to-Inventor 100% parity audit map | - | `references/clone_port_map.md` |
 | Living 3D/2D lessons-learned playbook & job retrospective log | `references/modeling_drafting_lessons.md` | Read before every 3D/2D job; update after every verified job |
-| Windows setup & MCP config generator | `scripts/setup.ps1` | One-command `.venv`, submodule & client config helper |
+| One-command Windows installer & MCP auto-configurator | `install.ps1`, `scripts/setup.ps1`, `scripts/configure_mcp.py` | Auto-links Skill & configures Antigravity, Claude, Codex |
 | Static skill integrity & English-only check | `scripts/validate_skill.py` | CI / pre-commit check |
 
 ---

@@ -33,7 +33,7 @@
 <p>
   <img src="https://img.shields.io/badge/Live_COM_Verification-49%2F49_PASS-2EA043?style=flat-square" alt="49/49 Live Pass" />
   <img src="https://img.shields.io/badge/3D_%26_2D_Audit-100%2F100_PASS-2EA043?style=flat-square" alt="100/100 Audit" />
-  <img src="https://img.shields.io/badge/Unit_Tests-186_Passing-2F81F7?style=flat-square&logo=pytest&logoColor=white" alt="Pytest Passing" />
+  <img src="https://img.shields.io/badge/Unit_Tests-188_Passing-2F81F7?style=flat-square&logo=pytest&logoColor=white" alt="Pytest Passing" />
   <img src="https://img.shields.io/badge/Standards-TCVN_%7C_ISO_2768--mK_%7C_ISO_1101-DA251D?style=flat-square" alt="TCVN ISO Standards" />
   <img src="https://img.shields.io/badge/Platform-Windows_COM_(pywin32)-0078D6?style=flat-square&logo=windows&logoColor=white" alt="Windows COM" />
 </p>
@@ -43,8 +43,8 @@
   <a href="#-architecture">Architecture</a> •
   <a href="#-core-capabilities-118-tools">Capabilities</a> •
   <a href="#-whats-new-in-v120">What's New</a> •
-  <a href="#-installation--quick-start">Installation</a> •
-  <a href="#-client-setup-antigravity--claude--vs-code">Antigravity &amp; Claude Setup</a> •
+  <a href="#-installation--quick-start">1-Command Install</a> •
+  <a href="#-client-setup-antigravity--claude--codex--vs-code">Antigravity / Claude / Codex</a> •
   <a href="#-usage--testing-guide">Usage &amp; Test Prompts</a> •
   <a href="#-troubleshooting">Troubleshooting</a>
 </p>
@@ -60,7 +60,7 @@
 
 ## 🎯 Overview
 
-**`inventor-automation-skill`** bridges modern AI coding agents (**Antigravity**, **Claude Code**, **Claude Desktop**, **VS Code / GitHub Copilot**) with **Autodesk Inventor** over the local Windows COM interface (`pywin32` / `comtypes`).
+**`inventor-automation-skill`** bridges modern AI coding agents (**Antigravity**, **Claude Code**, **Claude Desktop**, **OpenAI Codex**, **VS Code / GitHub Copilot**) with **Autodesk Inventor** over the local Windows COM interface (`pywin32` / `comtypes`).
 
 Instead of flooding agent context windows with over a hundred raw tool schemas, the built-in MCP server uses **search-based progressive discovery** (`INV_MCP_DISCOVERY=search`), exposing **3 lightweight meta-tools** (`inv_search_tools`, `inv_describe_tool`, `inv_call_tool`) to orchestrate all **118 specialized CAD automation tools**.
 
@@ -74,7 +74,7 @@ Instead of flooding agent context windows with over a hundred raw tool schemas, 
 
 ```mermaid
 flowchart LR
-    A["🤖 AI Agent Client<br/>Antigravity / Claude / Copilot"] -->|"MCP stdio<br/>(INV_MCP_DISCOVERY=search)"| B["⚡ MCP Server<br/>mcp-server/server.py<br/>3 Meta-Tools → 118 CAD Tools"]
+    A["🤖 AI Agent Client<br/>Antigravity / Claude / Codex / Copilot"] -->|"MCP stdio<br/>(INV_MCP_DISCOVERY=search)"| B["⚡ MCP Server<br/>mcp-server/server.py<br/>3 Meta-Tools → 118 CAD Tools"]
     B --> C["🧠 Automation Engine<br/>scripts/inv_*.py<br/>TCVN · ISO 2768-mK · STV Rules"]
     C -->|"Windows COM / TypeLib<br/>(pywin32 + Major 25 Gates)"| D["⚙️ Autodesk Inventor 2021+<br/>Part · Sheet Metal · Assembly · Drawing"]
     D --> E["📦 Verified Deliverables<br/>.ipt · .iam · .idw · .pdf · .dxf · .step<br/>+ PNG Review & SHA-256 Manifest"]
@@ -101,10 +101,10 @@ flowchart LR
 
 ## ✨ What's New in `v1.2.0`
 
-* **Portable Multi-Machine Onboarding (`scripts/setup.ps1`):** One-command PowerShell installer that checks Python 3.13+, initializes the `standards/` submodule, builds `.venv`, creates a portable CAD workspace (`%USERPROFILE%\Documents\CAD-Workspace\Inventor` by default), validates tests, and prints ready-to-paste MCP configs for **Antigravity**, **Claude Code**, and **Claude Desktop**.
+* **One-Command Zero-Friction Installer (`install.ps1` + `scripts/setup.ps1` + `scripts/configure_mcp.py`):** Run a single PowerShell command to clone with `standards/`, provision Python 3.13 `.venv`, link the Skill via Windows junctions, and automatically merge `inventor-mcp` (with timestamped `.bak` backups) into **Antigravity**, **Claude Code**, **Claude Desktop**, and **OpenAI Codex**.
 * **Portable Workspace Auto-Resolution:** `scripts/inv_connect.py` and `mcp-server/artifact_access.py` now share unified `INV_CAD_WORKSPACE` / `INV_WORKSPACE_DIR` precedence and automatically fall back to `%USERPROFILE%\Documents\CAD-Workspace\Inventor` on any Windows workstation.
 * **Living 3D/2D Self-Learning Playbook (`references/modeling_drafting_lessons.md`):** Distilled from real production cast-iron parts (`LJT05.13` Bracket, `LJT05.06` Crank, `LJT04.30` Half Coupling) covering `WorkAxis` hidden hole centerlines, `KTM` `<MASS>` caching, TCVN local material duplication, COM leader-point ordering, and First-Angle section orientation.
-* **Reusable 2D Drawing Helpers & Audit Fixes (`scripts/inv_drawing_helpers.py`):** Verified helpers for arc chaining (`arc_endpoint_near`), `ensure_part_mass_cached`, `position_unaligned_section_view`, `format_revolved_bore_dim_text`, `format_aigdt_countersink_text`, and `v1.2.0` audit hardening (`186` passing unit tests).
+* **Reusable 2D Drawing Helpers & Audit Fixes (`scripts/inv_drawing_helpers.py`):** Verified helpers for arc chaining (`arc_endpoint_near`), `ensure_part_mass_cached`, `position_unaligned_section_view`, `format_revolved_bore_dim_text`, `format_aigdt_countersink_text`, and `v1.2.0` audit hardening (`188` passing unit tests).
 
 ---
 
@@ -122,159 +122,166 @@ flowchart LR
 > [!WARNING]
 > **Windows UAC / COM Rule:** Always run **Autodesk Inventor** and your **AI Client (Antigravity / Claude / VS Code)** at the **exact same Windows privilege level** (both standard user — do *not* mix Administrator and non-Administrator). A UAC mismatch causes Windows COM ROT attachment to fail with `MK_E_UNAVAILABLE (-2147221021)`.
 
-### 2. Option A — One-Command Automated Setup (Recommended)
+### 2. Option A — One-Command Full Install (Skill + Auto MCP Config) ⭐ Recommended
 
-Clone the repository **with submodules** (choose the install folder matching your client in the next section, or clone to any local folder such as `C:\Tools\inventor-automation-skill`):
+Open **Windows PowerShell** (standard user, **not** Administrator) and run **this single command**:
+
+```powershell
+irm https://raw.githubusercontent.com/gennhan/inventor-automation-skill/main/install.ps1 | iex
+```
+
+**What this single command does automatically:**
+1. Clones `inventor-automation-skill` (with the `standards/` STV submodule) into `%USERPROFILE%\inventor-automation-skill` (or updates it if already installed).
+2. Creates `.venv` (Python 3.13+) and installs `requirements.txt`.
+3. Creates `%USERPROFILE%\Documents\CAD-Workspace\Inventor` (outside the Git repo) and runs `validate_skill.py` + `pytest`.
+4. **Automatically links the Skill AND configures `inventor-mcp`** (with `.bak` backup of existing configs) for all detected AI clients (**Antigravity**, **Claude Code**, **Claude Desktop**, **OpenAI Codex**).
+
+Then simply **restart your AI client**, open **Autodesk Inventor**, and start prompting to model 3D parts and 2D TCVN drawings!
+
+> [!TIP]
+> **Optional target customization** (set before `irm ... | iex`):
+> ```powershell
+> # Configure ALL 4 clients (Antigravity + Claude Code + Claude Desktop + Codex)
+> $env:INV_INSTALL_CLIENTS="all"; irm https://raw.githubusercontent.com/gennhan/inventor-automation-skill/main/install.ps1 | iex
+>
+> # Configure only specific clients (e.g., Codex and Claude Code) with a custom CAD workspace
+> $env:INV_INSTALL_CLIENTS="codex,claude-code"; $env:INV_WORKSPACE_DIR="D:\CAD-Workspace\Inventor"; irm https://raw.githubusercontent.com/gennhan/inventor-automation-skill/main/install.ps1 | iex
+> ```
+
+### 3. Option B — Local Clone + Automated Setup
+
+If you already cloned the repository locally, run:
 
 ```powershell
 git clone --recurse-submodules https://github.com/gennhan/inventor-automation-skill.git
 cd inventor-automation-skill
 
+# Auto-detect installed AI clients (or pass -Clients all / -Clients antigravity,claude-code,codex)
 powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
-```
-
-Optional custom CAD output directory (must be **outside** the Git repository):
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/setup.ps1 -WorkspaceDir "D:\CAD-Workspace\Inventor"
-```
-
-The script automatically sets up `.venv`, verifies `standards/`, runs `validate_skill.py` + `pytest`, creates your CAD workspace folder, and prints **copy-paste-ready MCP configs** with your exact local paths.
-
-### 3. Option B — Manual Setup
-
-```powershell
-git clone --recurse-submodules https://github.com/gennhan/inventor-automation-skill.git
-cd inventor-automation-skill
-
-# Create virtual environment with Python 3.13+
-py -3.13 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-
-# Verify offline integrity & test suite (no Inventor required)
-$env:PYTHONUTF8="1"
-.\.venv\Scripts\python.exe -B scripts/validate_skill.py
-.\.venv\Scripts\python.exe -B -X utf8 -m pytest -q
-
-# Optional: verify live Autodesk Inventor connection (open Inventor first)
-.\.venv\Scripts\python.exe scripts/inv_doctor.py
 ```
 
 ---
 
-## 🔌 Client Setup (Antigravity, Claude & VS Code)
+## 🔌 Client Setup (Antigravity, Claude, Codex & VS Code)
 
-For the best experience, install **both**:
-1. **The Skill (`SKILL.md` + `references/` + `standards/`)** so the AI agent knows TCVN/ISO rules, Inventor COM conventions, and visual review workflows.
-2. **The MCP Server (`inventor-mcp`)** so the AI agent can execute all 118 tools directly against Autodesk Inventor.
+Running `install.ps1` or `scripts/setup.ps1` **automatically handles both Skill linking and MCP configuration** for Antigravity, Claude Code, Claude Desktop, and OpenAI Codex. Expand any section below if you prefer to inspect or configure a client manually.
 
-> [!TIP]
-> Replace `<SKILL_DIR>` below with the actual path where you cloned `inventor-automation-skill` (for example `C:\Users\<YourName>\.gemini\antigravity\skills\inventor-automation-skill`), or simply copy the exact JSON printed by `scripts/setup.ps1`.
-
-<details open>
+<details>
 <summary><strong>🟣 Antigravity (IDE / Desktop)</strong></summary>
 
-#### Step 1 — Install the Skill (Global or Workspace)
-Clone directly into Antigravity's global skills directory so every conversation discovers it automatically:
-
-```powershell
-git clone --recurse-submodules https://github.com/gennhan/inventor-automation-skill.git "$env:USERPROFILE\.gemini\antigravity\skills\inventor-automation-skill"
-cd "$env:USERPROFILE\.gemini\antigravity\skills\inventor-automation-skill"
-powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
-```
-
-*(Alternatively, for a single workspace, clone into `<your-workspace>\.agents\skills\inventor-automation-skill`.)*
-
-#### Step 2 — Register the MCP Server
-Open `%USERPROFILE%\.gemini\antigravity\mcp_config.json` and add `inventor-mcp` (use `\\` for Windows paths in JSON):
-
-```json
-{
-  "mcpServers": {
-    "inventor-mcp": {
-      "command": "<SKILL_DIR>\\.venv\\Scripts\\python.exe",
-      "args": [
-        "-B",
-        "<SKILL_DIR>\\mcp-server\\server.py"
-      ],
-      "env": {
-        "INV_MCP_DISCOVERY": "search",
-        "INV_WORKSPACE_DIR": "C:\\Users\\<YourName>\\Documents\\CAD-Workspace\\Inventor",
-        "PYTHONUTF8": "1",
-        "PYTHONUNBUFFERED": "1"
+* **Auto-configured paths:**
+  * Skill junction: `%USERPROFILE%\.gemini\antigravity\skills\inventor-automation-skill`
+  * MCP config: `%USERPROFILE%\.gemini\antigravity\mcp_config.json`
+* **Re-run for Antigravity only:**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts/setup.ps1 -Clients antigravity
+  ```
+* **Manual `mcp_config.json` reference:**
+  ```json
+  {
+    "mcpServers": {
+      "inventor-mcp": {
+        "command": "<SKILL_DIR>\\.venv\\Scripts\\python.exe",
+        "args": ["-B", "<SKILL_DIR>\\mcp-server\\server.py"],
+        "env": {
+          "INV_MCP_DISCOVERY": "search",
+          "INV_WORKSPACE_DIR": "C:\\Users\\<YourName>\\Documents\\CAD-Workspace\\Inventor",
+          "PYTHONUTF8": "1",
+          "PYTHONUNBUFFERED": "1"
+        }
       }
     }
   }
-}
-```
-
-Restart Antigravity (or reload MCP servers) and start a new conversation.
+  ```
 
 </details>
 
-<details open>
+<details>
 <summary><strong>🟠 Claude Code (CLI / IDE)</strong></summary>
 
-#### Step 1 — Install the Skill (User-Wide or Project-Level)
-Clone into Claude Code's user skills directory:
-
-```powershell
-git clone --recurse-submodules https://github.com/gennhan/inventor-automation-skill.git "$env:USERPROFILE\.claude\skills\inventor-automation-skill"
-cd "$env:USERPROFILE\.claude\skills\inventor-automation-skill"
-powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
-```
-
-*(For project-only scope, clone into `<your-project>\.claude\skills\inventor-automation-skill`.)*
-
-#### Step 2 — Register the MCP Server via CLI
-Run the `claude mcp add` command printed by `scripts/setup.ps1` (or fill in your paths below):
-
-```powershell
-claude mcp add inventor-mcp -s user `
-  -e INV_MCP_DISCOVERY=search `
-  -e INV_WORKSPACE_DIR="$env:USERPROFILE\Documents\CAD-Workspace\Inventor" `
-  -e PYTHONUTF8=1 `
-  -e PYTHONUNBUFFERED=1 `
-  -- "$env:USERPROFILE\.claude\skills\inventor-automation-skill\.venv\Scripts\python.exe" `
-  -B "$env:USERPROFILE\.claude\skills\inventor-automation-skill\mcp-server\server.py"
-```
-
-Verify registration with `claude mcp list`.
+* **Auto-configured paths:**
+  * Skill junction: `%USERPROFILE%\.claude\skills\inventor-automation-skill`
+  * MCP config: `%USERPROFILE%\.claude.json` (`mcpServers.inventor-mcp`)
+* **Re-run for Claude Code only:**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts/setup.ps1 -Clients claude-code
+  ```
+* **Manual CLI registration alternative:**
+  ```powershell
+  claude mcp add inventor-mcp -s user `
+    -e INV_MCP_DISCOVERY=search `
+    -e INV_WORKSPACE_DIR="$env:USERPROFILE\Documents\CAD-Workspace\Inventor" `
+    -e PYTHONUTF8=1 `
+    -e PYTHONUNBUFFERED=1 `
+    -- "<SKILL_DIR>\.venv\Scripts\python.exe" -B "<SKILL_DIR>\mcp-server\server.py"
+  ```
+  Verify with `claude mcp list`.
 
 </details>
 
 <details>
 <summary><strong>🟤 Claude Desktop</strong></summary>
 
-#### Step 1 — Clone & Run Setup
-Clone the repo to any permanent local folder (e.g., `C:\Tools\inventor-automation-skill`) and run `scripts/setup.ps1`.
-
-#### Step 2 — Register the MCP Server
-Open `%APPDATA%\Claude\claude_desktop_config.json` and add `inventor-mcp`:
-
-```json
-{
-  "mcpServers": {
-    "inventor-mcp": {
-      "command": "C:\\Tools\\inventor-automation-skill\\.venv\\Scripts\\python.exe",
-      "args": [
-        "-B",
-        "C:\\Tools\\inventor-automation-skill\\mcp-server\\server.py"
-      ],
-      "env": {
-        "INV_MCP_DISCOVERY": "search",
-        "INV_WORKSPACE_DIR": "C:\\Users\\<YourName>\\Documents\\CAD-Workspace\\Inventor",
-        "PYTHONUTF8": "1",
-        "PYTHONUNBUFFERED": "1"
+* **Auto-configured path:**
+  * MCP config: `%APPDATA%\Claude\claude_desktop_config.json`
+* **Re-run for Claude Desktop only:**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts/setup.ps1 -Clients claude-desktop
+  ```
+* **Manual `claude_desktop_config.json` reference:**
+  ```json
+  {
+    "mcpServers": {
+      "inventor-mcp": {
+        "command": "<SKILL_DIR>\\.venv\\Scripts\\python.exe",
+        "args": ["-B", "<SKILL_DIR>\\mcp-server\\server.py"],
+        "env": {
+          "INV_MCP_DISCOVERY": "search",
+          "INV_WORKSPACE_DIR": "C:\\Users\\<YourName>\\Documents\\CAD-Workspace\\Inventor",
+          "PYTHONUTF8": "1",
+          "PYTHONUNBUFFERED": "1"
+        }
       }
     }
   }
-}
-```
+  ```
+* **Tip:** Restart Claude Desktop completely (including system tray). For full TCVN/ISO engineering rules inside Claude Desktop, attach `SKILL.md` to a **Claude Project**.
 
-#### Step 3 — Load Skill Instructions in Claude Desktop
-Restart Claude Desktop completely (check the Windows system tray to ensure it exited). To give Claude Desktop the full TCVN/ISO engineering workflow rules, create a **Claude Project** and add `SKILL.md` (and optionally `references/modeling_drafting_lessons.md`) to Project Knowledge.
+</details>
+
+<details open>
+<summary><strong>🟢 OpenAI Codex (CLI / IDE)</strong></summary>
+
+* **Auto-configured paths:**
+  * Skill junction: `%USERPROFILE%\.agents\skills\inventor-automation-skill`
+  * MCP config: `%USERPROFILE%\.codex\config.toml`
+* **One-command install for Codex:**
+  ```powershell
+  $env:INV_INSTALL_CLIENTS="codex"; irm https://raw.githubusercontent.com/gennhan/inventor-automation-skill/main/install.ps1 | iex
+  ```
+  *(Or locally: `powershell -ExecutionPolicy Bypass -File scripts/setup.ps1 -Clients codex`)*
+* **Manual `%USERPROFILE%\.codex\config.toml` reference:**
+  ```toml
+  [mcp_servers.inventor-mcp]
+  command = "C:\\Users\\<YourName>\\inventor-automation-skill\\.venv\\Scripts\\python.exe"
+  args = ["-B", "C:\\Users\\<YourName>\\inventor-automation-skill\\mcp-server\\server.py"]
+
+  [mcp_servers.inventor-mcp.env]
+  INV_MCP_DISCOVERY = "search"
+  INV_WORKSPACE_DIR = "C:\\Users\\<YourName>\\Documents\\CAD-Workspace\\Inventor"
+  PYTHONUTF8 = "1"
+  PYTHONUNBUFFERED = "1"
+  ```
+* **Manual CLI registration alternative:**
+  ```powershell
+  codex mcp add inventor-mcp `
+    --env INV_MCP_DISCOVERY=search `
+    --env INV_WORKSPACE_DIR="$env:USERPROFILE\Documents\CAD-Workspace\Inventor" `
+    --env PYTHONUTF8=1 `
+    --env PYTHONUNBUFFERED=1 `
+    -- "$env:USERPROFILE\inventor-automation-skill\.venv\Scripts\python.exe" -B "$env:USERPROFILE\inventor-automation-skill\mcp-server\server.py"
+  ```
+  Restart Codex (or open a new Codex session) and verify with `codex mcp list`.
 
 </details>
 
@@ -287,10 +294,7 @@ Restart Claude Desktop completely (check the Windows system tray to ensure it ex
     "inventor-mcp": {
       "type": "stdio",
       "command": "<SKILL_DIR>\\.venv\\Scripts\\python.exe",
-      "args": [
-        "-B",
-        "<SKILL_DIR>\\mcp-server\\server.py"
-      ],
+      "args": ["-B", "<SKILL_DIR>\\mcp-server\\server.py"],
       "env": {
         "INV_MCP_DISCOVERY": "search",
         "INV_WORKSPACE_DIR": "C:\\Users\\<YourName>\\Documents\\CAD-Workspace\\Inventor",
@@ -355,7 +359,7 @@ Verified directly against **Autodesk Inventor 2021.2 (Build 252289000, Major 25)
 
 | Verification Suite | Scope | Result | Highlights |
 | :--- | :--- | :---: | :--- |
-| **Offline Regression (`pytest`)** | Core scripts, COM hotfixes, v1.1.0–v1.2.0 quality | ![186 PASS](https://img.shields.io/badge/186_Tests-PASS-2EA043?style=flat-square) | Zero failures, `validate_skill.py` exit `0`, STV `run_tests.py` PASS |
+| **Offline Regression (`pytest`)** | Core scripts, COM hotfixes, v1.1.0–v1.2.0 quality | ![188 PASS](https://img.shields.io/badge/188_Tests-PASS-2EA043?style=flat-square) | Zero failures, `validate_skill.py` exit `0`, STV `run_tests.py` PASS |
 | **Live Block 1** | C45 Part → TCVN Drawing → GD&T → PDF Audit | ![14/14 PASS](https://img.shields.io/badge/14%2F14_Steps-PASS-2EA043?style=flat-square) | First-Angle, `ISO 2768-mK`, `Datum A`, `Flatness 0,05`, `Ra 3,2` |
 | **Live Block 2** | Sheet Metal → Assembly → `MODIFY_BK` → Release | ![24/24 PASS](https://img.shields.io/badge/24%2F24_Steps-PASS-2EA043?style=flat-square) | Flat DXF, 0 interference, BOM CSV, `PartsList`, STEP/PDF/SHA-256 |
 | **Live Block 3** | Gears, Spring, Sprocket, STL Mesh, Motion | ![11/11 PASS](https://img.shields.io/badge/11%2F11_Steps-PASS-2EA043?style=flat-square) | `Z20`/`Z40` involute gears, spring volume match, `0°→90°` sweep |
@@ -367,6 +371,7 @@ Verified directly against **Autodesk Inventor 2021.2 (Build 252289000, Major 25)
 
 ```text
 inventor-automation-skill/
+├── install.ps1               # One-command Windows installer (clone + setup + MCP config)
 ├── mcp-server/
 │   ├── server.py             # Stdio MCP Server (search-based progressive discovery)
 │   ├── gate.py / policy.py   # Fail-closed READ/WRITE/DESTRUCTIVE governance
@@ -381,7 +386,8 @@ inventor-automation-skill/
 │   ├── modeling_drafting_lessons.md # Living 3D/2D COM & layout playbook
 │   └── clone_port_map.md            # SolidWorks-to-Inventor 100% parity map
 ├── scripts/
-│   ├── setup.ps1             # One-command Windows installer & MCP config generator
+│   ├── setup.ps1             # Automated Windows setup & Skill/MCP installer
+│   ├── configure_mcp.py      # Non-destructive JSON/TOML MCP & Skill junction configurator
 │   ├── inv_connect.py        # COM session attach, MMGS helpers & workspace guard
 │   ├── inv_doctor.py         # Environment, COM, .ipj & template diagnostics
 │   ├── inv_part.py           # Solid modeling, sketches, driving dims & HoleFeatures
