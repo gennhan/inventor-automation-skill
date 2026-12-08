@@ -27,6 +27,9 @@
   <img src="https://img.shields.io/badge/Autodesk_Inventor-2021--2027_(Major_25--31)-EE7600?style=for-the-badge&logo=autodesk&logoColor=white" alt="Autodesk Inventor 2021-2027" />
   <img src="https://img.shields.io/badge/MCP_Server-118_Tools-8957E5?style=for-the-badge" alt="118 MCP Tools" />
   <img src="https://img.shields.io/badge/Python-3.13%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.13+" />
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="MIT License" />
+  </a>
 </p>
 
 <!-- VERIFICATION & STANDARDS TAGS -->
@@ -430,6 +433,12 @@ inventor-automation-skill/
 - [x] **`v1.1.0`** — Automatic driving sketch dimensions, native `HoleFeatures`, Major 25 `Centermarks`/`HoleThreadNotes`, and safe default `Ra (√)` border margin (`100/100` 3D & 2D audits).
 - [x] **`v1.2.0`** — Living 3D/2D self-learning lessons playbook, `inv_drawing_helpers.py` COM utilities, portable CAD workspace auto-resolution, one-command `scripts/setup.ps1`, and full Antigravity / Claude Code / Claude Desktop onboarding guides.
 - [ ] **`v1.3.0`** — Inventor 2022–2027 (`Major 26–31`) live verification for `ModelStates`, `MarkFeature`, and `replace_bom_view`.
+
+---
+
+## 📄 License
+
+This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
 
 ---
 
