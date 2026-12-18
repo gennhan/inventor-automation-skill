@@ -445,7 +445,7 @@ def test_drawing_review_surface_texture_border_audit_and_png_warning() -> None:
                 "Subject": "Flange",
                 "Part Number": "STV-MCP-001",
                 "Material": "Thép C45 TCVN 1766-75",
-                "GeneralTolerance": "ISO 2768-mK",
+                "GeneralTolerance": "TCVN 2263-1:2007-mk",
                 "Mass_kg": 0.698,
             },
             "sheets": [
@@ -467,7 +467,7 @@ def test_drawing_review_surface_texture_border_audit_and_png_warning() -> None:
                     "notes": [
                         {
                             "index": 1,
-                            "text": "YÊU CẦU KỸ THUẬT: 1. Dung sai chung theo ISO 2768-mK.",
+                            "text": "YÊU CẦU KỸ THUẬT: 1. Dung sai các kích thước còn lại cấp 12 theo TCVN 2263-1:2007-mk.",
                             "box_mm": {"left": 232.0, "bottom": 76.0, "right": 280.0, "top": 84.0},
                         }
                     ],

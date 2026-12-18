@@ -479,7 +479,7 @@ def _make_mock_model_doc(
     part_number: str = "STV-2026-01",
     material: str = "Thép C45 TCVN 1766-75",
     mass_kg: float = 2.45,
-    general_tolerance: str = "ISO 2768-mK",
+    general_tolerance: str = "TCVN 2263-1:2007-mk",
     doc_type: int = int(DocumentTypeEnum.kPartDocumentObject),
     params: list[Any] | None = None,
     hole_features: list[Any] | None = None,
@@ -565,8 +565,8 @@ def _make_mock_drawing_app(
         if general_notes is not None
         else [
             SimpleNamespace(
-                Text="YÊU CẦU KỸ THUẬT:\n1. Dung sai chung theo ISO 2768-mK.",
-                FormattedText="YÊU CẦU KỸ THUẬT:<Br/>1. Dung sai chung theo ISO 2768-mK.",
+                Text="YÊU CẦU KỸ THUẬT:\n1. Dung sai các kích thước còn lại cấp 12 theo TCVN 2263-1:2007-mk.",
+                FormattedText="YÊU CẦU KỸ THUẬT:<Br/>1. Dung sai các kích thước còn lại cấp 12 theo TCVN 2263-1:2007-mk.",
                 RangeBox=MockBox2d(23.0, 6.5, 41.0, 10.0),
             )
         ]
@@ -1100,7 +1100,7 @@ def test_drawing_review_clean_pass_and_blocked_violations(tmp_path: Path) -> Non
     assert rep_ok["issues"] == []
     assert Path(rep_ok["report_path"]).is_file()
 
-    # B. Colliding view vs titleblock + missing <SUBJECT> + fabricated TCVN 2263-1 -> BLOCKED
+    # B. Colliding view vs titleblock + missing <SUBJECT> + disallowed ISO 2768-mK -> BLOCKED
     bad_model = _make_mock_model_doc(subject="", part_number="STV-BAD-01", material="Thép C45 TCVN 1766-75")
     colliding_view = SimpleNamespace(
         Name="Front",
@@ -1115,8 +1115,8 @@ def test_drawing_review_clean_pass_and_blocked_violations(tmp_path: Path) -> Non
         ReferencedDocumentDescriptor=SimpleNamespace(ReferencedDocument=bad_model),
     )
     bad_note = SimpleNamespace(
-        Text="YÊU CẦU KỸ THUẬT:\n1. Dung sai chung theo TCVN 2263-1-mK.",
-        FormattedText="1. Dung sai chung theo TCVN 2263-1-mK.",
+        Text="YÊU CẦU KỸ THUẬT:\n1. Dung sai chung theo ISO 2768-mK.",
+        FormattedText="1. Dung sai chung theo ISO 2768-mK.",
         RangeBox=MockBox2d(23.5, 6.5, 40.0, 9.0),
     )
     app_bad, dwg_bad, _sheet_bad = _make_mock_drawing_app(

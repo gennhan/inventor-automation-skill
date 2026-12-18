@@ -611,11 +611,13 @@ def _read_doc_iproperties(doc: Any) -> dict[str, str]:
 
 
 def _scan_general_tolerance_text(texts: Sequence[str]) -> dict[str, Any]:
-    """Detect general tolerance declaration (e.g. ISO 2768-mK) and forbidden codes (TCVN 2263-1)."""
+    """Detect general tolerance declaration (TCVN 2263-1:2007-mk per STV A05) and disallowed codes."""
+    tcvn_matches: list[str] = []
     iso_matches: list[str] = []
     it_matches: list[str] = []
     forbidden_hits: list[str] = []
 
+    tcvn_re = re.compile(r"TCVN\s*2263(?:[-–]\d+)?(?::\d{4})?(?:[-–][a-zA-Z]+)?", re.IGNORECASE)
     iso_re = re.compile(r"ISO\s*2768\s*[-]\s*([fmcv])\s*([HKL])?", re.IGNORECASE)
     it_re = re.compile(r"(?:IT\s*1[2-7]|±\s*IT\d+/2)", re.IGNORECASE)
 
@@ -627,6 +629,10 @@ def _scan_general_tolerance_text(texts: Sequence[str]) -> dict[str, Any]:
         for bad in FORBIDDEN_STANDARD_CODES:
             if bad in upper and bad not in forbidden_hits:
                 forbidden_hits.append(bad)
+        for m in tcvn_re.finditer(text):
+            tok = m.group(0).strip()
+            if tok not in tcvn_matches:
+                tcvn_matches.append(tok)
         for m in iso_re.finditer(text):
             lin = m.group(1).lower()
             geom = (m.group(2) or "").upper()
@@ -639,12 +645,13 @@ def _scan_general_tolerance_text(texts: Sequence[str]) -> dict[str, Any]:
                 it_matches.append(tok)
 
     return {
+        "tcvn_2263_declared": tcvn_matches,
         "iso_2768_declared": iso_matches,
         "it_general_declared": it_matches,
         "forbidden_codes": forbidden_hits,
-        "present": bool(iso_matches or it_matches),
-        "stv_status": "[KN]" if iso_matches else ("verified" if it_matches else "missing"),
-        "stv_clause": "A05 (ISO 2768-1/-2)",
+        "present": bool(tcvn_matches or iso_matches or it_matches),
+        "stv_status": "verified" if (tcvn_matches or it_matches) else ("[KN]" if iso_matches else "missing"),
+        "stv_clause": "A05 (TCVN 2263-1:2007-mk)",
     }
 
 
@@ -820,8 +827,8 @@ def extract_part_tolerances(
     )
     if gen_tol["forbidden_codes"]:
         warnings.append(
-            f"Forbidden/fabricated standard code(s) found in iProperties: {gen_tol['forbidden_codes']}. "
-            "Use 'ISO 2768-mK' per STV A05."
+            f"Disallowed general-tolerance code(s) found in iProperties: {gen_tol['forbidden_codes']}. "
+            "Use 'TCVN 2263-1:2007-mk' per STV A05."
         )
 
     warnings.append(
@@ -1129,8 +1136,8 @@ def extract_drawing_tolerances(
     )
     if gen_tol["forbidden_codes"]:
         warnings.append(
-            f"Forbidden/fabricated standard code(s) found on drawing: {gen_tol['forbidden_codes']}. "
-            "Use 'ISO 2768-mK' per STV A05."
+            f"Disallowed general-tolerance code(s) found on drawing: {gen_tol['forbidden_codes']}. "
+            "Use 'TCVN 2263-1:2007-mk' per STV A05."
         )
 
     return {

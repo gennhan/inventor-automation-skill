@@ -577,12 +577,13 @@ class TestBlock1LiveFindingsRegression:
         last_delete_idx = max(i for i, e in enumerate(events) if e[0] == "delete")
         assert last_delete_idx < first_txn_idx
 
-        # Unrelated note preserved; zero TCVN 2263-1 text remains; ISO 2768-mK note present
+        # Unrelated note preserved; old boilerplate & ISO 2768-mK replaced; TCVN 2263-1:2007-mk note present
         assert notes_col.Count == 2
         remaining_texts = [notes_col.Item(i).Text for i in range(1, notes_col.Count + 1)]
         assert "Mạ kẽm điện phân 8 um." in remaining_texts
-        assert not any("TCVN 2263" in t.upper() for t in remaining_texts)
-        assert any("ISO 2768-mK" in t for t in remaining_texts)
+        assert not any("ISO 2768-MK" in t.upper() for t in remaining_texts)
+        assert not any("KÍCH THƯỚC THEO PHÔI" in t.upper() for t in remaining_texts)
+        assert any("Dung sai các kích thước còn lại cấp 12 theo TCVN 2263-1:2007-mk." in t for t in remaining_texts)
 
         # Calling with replace_existing_boilerplate=False preserves existing notes
         res_keep = inv_drawing.add_technical_requirements_note(

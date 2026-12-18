@@ -2840,6 +2840,7 @@ def _resolve_text_style(drawing_doc: Any, style_name: str, warnings: list[str]) 
 _YCKT_BOILERPLATE_SIGNATURES: tuple[str, ...] = (
     "tcvn 2263-1",
     "tcvn 2263",
+    "iso 2768-mk",
     "kích thước theo phôi",
     "kich thuoc theo phoi",
     "yêu cầu kỹ thuật",
@@ -2965,7 +2966,7 @@ def add_technical_requirements_note(
     lines: Sequence[str] | None = None,
     *,
     heading: str = DEFAULT_YCKT_HEADING,
-    general_tolerance: str = "ISO 2768-mK",
+    general_tolerance: str = "TCVN 2263-1:2007-mk",
     text_style_name: str = DEFAULT_YCKT_TEXT_STYLE,
     position_mm: Sequence[float] | None = None,
     box_width_mm: float | None = None,
@@ -2974,21 +2975,21 @@ def add_technical_requirements_note(
 ) -> dict[str, Any]:
     """Add Technical Requirements (``YCKT``) ``GeneralNote`` above the ``KTM`` title block.
 
-    Defaults to Arial ``TCVN 2.5 (YCKT)`` TextStyle and STV A05 ``"Dung sai chung theo ISO 2768-mK."``.
-    Rejects fabricated standard codes such as ``TCVN 2263-1``.
+    Defaults to Arial ``TCVN 2.5 (YCKT)`` TextStyle and STV A05
+    ``"Dung sai các kích thước còn lại cấp 12 theo TCVN 2263-1:2007-mk."``.
+    Rejects disallowed legacy ``ISO 2768-mK`` wording per company HSTK policy.
     When ``replace_existing_boilerplate=True`` (default), cleanly removes pre-existing template
-    boilerplate/YCKT ``GeneralNotes`` (such as legacy ``TCVN 2263-1`` notes in
-    ``TTCN-Arial - Inventor 2021.idw``) in reverse index order outside transactions before
-    inserting the STV-compliant ``ISO 2768-mK`` note.
+    boilerplate/YCKT ``GeneralNotes`` in reverse index order outside transactions before
+    inserting the STV-compliant ``TCVN 2263-1:2007-mk`` note.
     """
-    # Guard against fabricated standard codes (e.g. TCVN 2263-1)
+    # Guard against disallowed general-tolerance codes (e.g. replaced ISO 2768-mK)
     for text_blob in [general_tolerance, *(lines or ())]:
         upper = str(text_blob or "").upper()
         for forbidden in FORBIDDEN_STANDARD_CODES:
             if forbidden in upper:
                 raise ValueError(
-                    f"Unsupported/fabricated standard code '{forbidden}' detected in technical requirements. "
-                    "Use 'ISO 2768-mK' per STV Mechanical Standard A05."
+                    f"Disallowed standard code '{forbidden}' detected in technical requirements. "
+                    "Use 'TCVN 2263-1:2007-mk' per STV Mechanical Standard A05."
                 )
 
     spec = TechnicalRequirementsSpec(

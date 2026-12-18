@@ -14,8 +14,8 @@ and strict STV Mechanical Standard v1.1.0 compliance (especially ``C10`` pre-rel
    - First-Angle projection flag (``C10 B1`` ``[!]``).
    - Active standard ``TCVN`` and company ``KV`` border / title block presence (``C10 A2``).
    - Standard scale compliance against read-only STV ``C02`` scale catalog (``C10 A5``).
-   - General tolerance presence (``ISO 2768-mK`` per ``A05`` / ``C10 D6`` ``[!]``) and strict
-     blocking of fabricated ``TCVN 2263-1`` / ``TCVN 2263`` codes.
+   - General tolerance presence (``TCVN 2263-1:2007-mk`` per ``A05`` / ``C10 D6`` ``[!]``) and
+     blocking of disallowed ``ISO 2768-mK`` wording.
    - Required model-bound title-block iProperties (``<SUBJECT>``, ``<PART NUMBER>``,
      ``<MATERIAL>``, ``<MASS>`` per ``company_template_vba_spec.md §2.4`` & ``C10 A3/A4/G2``).
    - Comma-decimal convention check (``A01 §6.1`` / ``C10 D7``).
@@ -99,6 +99,7 @@ except ImportError:
 
 
 _PT_TO_MM = 25.4 / 72.0
+_TCVN_2263_RE = re.compile(r"TCVN\s*2263(?:[-–]\d+)?(?::\d{4})?(?:[-–][a-zA-Z]+)?", re.IGNORECASE)
 _ISO_2768_RE = re.compile(r"ISO\s*2768\s*[-]\s*([fmcv])\s*([HKL])?", re.IGNORECASE)
 _IT_GENERAL_RE = re.compile(r"(?:IT\s*1[2-7]|±\s*IT\d+/2)", re.IGNORECASE)
 # Dot-decimal engineering number (e.g. "0.025", "12.5", "Ra 1.6") excluding codes like "TCVN 2.5" or "M8x1.25"
@@ -1200,7 +1201,7 @@ def evaluate_drawing_review(
             )
     add_c10("A5", False, len(non_standard_scales) == 0, f"Non-standard scales: {len(non_standard_scales)}.")
 
-    # --- STV C10 D6 & A05: General Tolerance (ISO 2768-mK) & Forbidden TCVN 2263-1 Check ---
+    # --- STV C10 D6 & A05: General Tolerance (TCVN 2263-1:2007-mk) & Disallowed Code Check ---
     pdf_texts = list((pdf_audit or {}).get("all_span_texts") or [])
     combined_texts = [
         *all_note_texts,
@@ -1217,20 +1218,23 @@ def evaluate_drawing_review(
             "blocked",
             "standard",
             "A05 / tcvn_mechanical §4",
-            f"Forbidden/fabricated standard code(s) detected: {', '.join(forbidden_found)}. "
-            "Replace with 'ISO 2768-mK' per STV Mechanical Standard A05.",
+            f"Disallowed general-tolerance code(s) detected: {', '.join(forbidden_found)}. "
+            "Replace with 'Dung sai các kích thước còn lại cấp 12 theo TCVN 2263-1:2007-mk.' per STV A05.",
             30,
             forbidden_codes=forbidden_found,
         )
 
-    has_gen_tol = any(_ISO_2768_RE.search(t) or _IT_GENERAL_RE.search(t) for t in combined_texts)
+    has_gen_tol = any(
+        _TCVN_2263_RE.search(t) or _ISO_2768_RE.search(t) or _IT_GENERAL_RE.search(t)
+        for t in combined_texts
+    )
     if not has_gen_tol and not is_assembly:
         add_issue(
             "DRAWING_GENERAL_TOLERANCE_MISSING",
             "blocked",
             "tolerance",
             "C10 D6 / A05 §1",
-            "Missing general tolerance declaration (e.g. 'Dung sai chung theo ISO 2768-mK.') in YCKT notes or iProperties.",
+            "Missing general tolerance declaration (e.g. 'Dung sai các kích thước còn lại cấp 12 theo TCVN 2263-1:2007-mk.') in YCKT notes or iProperties.",
             25,
         )
     add_c10(

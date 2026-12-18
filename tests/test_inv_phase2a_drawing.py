@@ -765,10 +765,10 @@ def test_stv_standards_readonly_c01_c02_a05_and_script_lookup() -> None:
     pick_ext = inv_drawing_spec.select_standard_scale(0.45, allow_extended=True)
     assert pick_ext["label"] == "1:2.5"  # 0.4 <= 0.45 in extended TCVN 3-74 mode
 
-    # General tolerance from STV A05 (ISO 2768-mK, NEVER fabricated TCVN 2263-1)
+    # General tolerance from STV A05 (mandatory TCVN 2263-1:2007-mk replacing ISO 2768-mK)
     a05 = inv_drawing_spec.load_stv_general_tolerance_defaults()
-    assert a05["default_code"] == "ISO 2768-mK"
-    assert a05["default_note"] == "Dung sai chung theo ISO 2768-mK."
+    assert a05["default_code"] == "TCVN 2263-1:2007-mk"
+    assert a05["default_note"] == "Dung sai các kích thước còn lại cấp 12 theo TCVN 2263-1:2007-mk."
     assert inv_drawing_spec.format_tcvn_decimal(0.025) == "0,025"
 
     # Live read-only STV script --json call (-B, zero bytecode pollution)
@@ -784,7 +784,7 @@ def test_validate_drawing_spec_blocks_fabricated_tcvn_2263_and_third_angle() -> 
             "source_model": "part.ipt",
             "standard": "TCVN",
             "projection": "first_angle",
-            "technical_requirements": {"general_tolerance": "TCVN 2263-1-mK"},
+            "technical_requirements": {"general_tolerance": "ISO 2768-mK"},
         }
     )
     assert bad_tol["ok"] is False
@@ -1084,7 +1084,7 @@ def test_views_mm_to_cm_annotations_yckt_and_pdf_export_nvm_overwrite(
     # Curve center (100, 200) mm + offset (10, 15) mm = (110, 215) mm -> (11.0, 21.5) cm
     assert sheet.hole_note_calls[0]["pos_cm"] == pytest.approx((11.0, 21.5))
 
-    # YCKT Technical Requirements Note -> TCVN 2.5 (YCKT) + ISO 2768-mK
+    # YCKT Technical Requirements Note -> TCVN 2.5 (YCKT) + TCVN 2263-1:2007-mk
     yckt_res = inv_drawing.add_technical_requirements_note(
         app,
         sheet,
@@ -1093,14 +1093,17 @@ def test_views_mm_to_cm_annotations_yckt_and_pdf_export_nvm_overwrite(
     )
     assert yckt_res["ok"] is True
     assert yckt_res["text_style_applied"] == "TCVN 2.5 (YCKT)"
-    assert any("Dung sai chung theo ISO 2768-mK." in ln for ln in yckt_res["lines"])
+    assert any(
+        "Dung sai các kích thước còn lại cấp 12 theo TCVN 2263-1:2007-mk." in ln
+        for ln in yckt_res["lines"]
+    )
     assert sheet.general_note_calls[0]["text_style"] == "TCVN 2.5 (YCKT)"
     assert "<Br/>" in sheet.general_note_calls[0]["formatted_text"]
 
-    # Rejects fabricated TCVN 2263-1 in YCKT
-    with pytest.raises(ValueError, match="TCVN 2263-1"):
+    # Rejects disallowed ISO 2768-mK in YCKT
+    with pytest.raises(ValueError, match="ISO 2768-MK"):
         inv_drawing.add_technical_requirements_note(
-            app, sheet, general_tolerance="TCVN 2263-1-mK", drawing_doc=ddoc
+            app, sheet, general_tolerance="ISO 2768-mK", drawing_doc=ddoc
         )
 
     # PDF export reuses inv_export.export_via_translator and overwrites pre-populated NameValueMap keys
@@ -1150,7 +1153,7 @@ def test_generate_drawing_from_spec_end_to_end_and_dry_run(
         "prune_unused_sheets": True,
         "auto_name_sheet": True,
         "technical_requirements": {
-            "general_tolerance": "ISO 2768-mK",
+            "general_tolerance": "TCVN 2263-1:2007-mk",
             "lines": ["Mép vát không chỉ dẫn 1×45°."],
         },
         "outputs": {
@@ -1166,7 +1169,7 @@ def test_generate_drawing_from_spec_end_to_end_and_dry_run(
     assert dry["ok"] is True
     assert dry["dry_run"] is True
     assert dry["layout_preview"]["ok"] is True
-    assert any("ISO 2768-mK" in ln for ln in dry["yckt_preview"])
+    assert any("TCVN 2263-1:2007-mk" in ln for ln in dry["yckt_preview"])
 
     # Full end-to-end mocked COM run
     app, _state = _make_mock_app(tmp_path)

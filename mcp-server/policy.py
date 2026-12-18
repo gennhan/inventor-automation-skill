@@ -238,7 +238,7 @@ _NOTES: dict[str, str] = {
     "inv_add_section_view": "Creates a section cutting-line sketch on a parent view and adds a SectionDrawingView to the active DrawingDocument.",
     "inv_add_detail_view": "Creates a circular or rectangular DetailDrawingView magnified from a parent view on the active DrawingDocument.",
     "inv_add_drawing_annotations": "Adds centermarks/bisector centerlines, retrieves/arranges model dimensions, and adds hole/thread notes on the active DrawingDocument.",
-    "inv_add_technical_requirements": "Adds a numbered TCVN Technical Requirements (YCKT) GeneralNote using TCVN 2.5 (YCKT) and ISO 2768-mK above the KTM title block.",
+    "inv_add_technical_requirements": "Adds a numbered TCVN Technical Requirements (YCKT) GeneralNote using TCVN 2.5 (YCKT) and TCVN 2263-1:2007-mk above the KTM title block.",
     "inv_sync_sheet_names": "Renames drawing sheets to <Stock Number>-<Part Number> (or <Part Number> fallback) from the first view's referenced model iProperties.",
     "inv_export_drawing_pdf": "Exports the active DrawingDocument to PDF inside CAD-Workspace\\Inventor via Inventor PDF Translator Add-in.",
     "inv_generate_drawing_from_spec": "Generates an end-to-end TCVN 2D drawing (.idw + .pdf) from a DrawingSpec (read-only plan preview when dry_run=true).",

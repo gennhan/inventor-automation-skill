@@ -9,7 +9,7 @@ and strict STV Mechanical Standard v1.1.0 compliance:
     from ``standards/references/C_trinh-bay-ban-ve/C01_kho-giay-khung-ban-ve-khung-ten.md``.
   * Preferred (ISO 5455 1-2-5) and extended (TCVN 3-74) drawing scale series are parsed
     read-only from ``standards/references/C_trinh-bay-ban-ve/C02_ti-le-net-ve-chu-viet.md``.
-  * General tolerance standard (ISO 2768-mK, NEVER fabricated ``TCVN 2263-1``) and TCVN note
+  * General tolerance standard (TCVN 2263-1:2007-mk per STV A05 company HSTK mandate) and TCVN note
     phrases are parsed read-only from ``standards/references/A_dung-sai/A05_dung-sai-chung.md``.
   * Quantitative fit, GD&T, thread, and design calculation lookups invoke
     ``standards/scripts/*.py --json`` with ``-B`` / ``PYTHONDONTWRITEBYTECODE=1`` so the
@@ -169,10 +169,9 @@ VIEW_STYLE_ENUM_BY_NAME: dict[str, int] = {
     "shaded_hidden_line": int(DrawingViewStyleEnum.kShadedHiddenLineDrawingViewStyle),
 }
 
-# Fabricated or unsupported TCVN codes explicitly disallowed per references/tcvn_mechanical.md §4
+# Disallowed general-tolerance codes replaced by mandatory company HSTK note per STV A05
 FORBIDDEN_STANDARD_CODES: tuple[str, ...] = (
-    "TCVN 2263-1",
-    "TCVN 2263",
+    "ISO 2768-MK",
 )
 
 _STV_ALLOWED_SCRIPTS: dict[str, str] = {
@@ -446,7 +445,7 @@ def load_stv_general_tolerance_defaults() -> dict[str, Any]:
     """Parse general tolerance rules & standard note phrases read-only from STV A05.
 
     Source of truth: ``standards/references/A_dung-sai/A05_dung-sai-chung.md``.
-    Never fabricates ``TCVN 2263-1``; defaults to ``ISO 2768-mK``.
+    Defaults exclusively to ``TCVN 2263-1:2007-mk`` per mandatory company HSTK policy.
     """
     a05_path = (
         get_standards_root()
@@ -464,11 +463,11 @@ def load_stv_general_tolerance_defaults() -> dict[str, Any]:
     sec5 = text[sec5_start:sec6_start] if sec5_start >= 0 else text
     phrases = re.findall(r"`([^`]+)`", sec5)
 
-    default_iso_note = next(
-        (p for p in phrases if "ISO 2768-mK" in p),
+    default_note = next(
+        (p for p in phrases if "TCVN 2263-1:2007-mk" in p),
         None,
     )
-    weld_iso_note = next(
+    weld_note = next(
         (p for p in phrases if "ISO 2768-cL" in p),
         None,
     )
@@ -476,10 +475,10 @@ def load_stv_general_tolerance_defaults() -> dict[str, Any]:
         (p for p in phrases if "IT14" in p),
         None,
     )
-    if default_iso_note is None:
-        raise RuntimeError(f"Failed to parse ISO 2768-mK phrase from STV A05: {a05_path}")
+    if default_note is None:
+        raise RuntimeError(f"Failed to parse TCVN 2263-1:2007-mk phrase from STV A05: {a05_path}")
 
-    # Extract valid ISO 2768-1 linear classes (f, m, c, v) and ISO 2768-2 geometric classes (H, K, L)
+    # Extract reference linear classes (f, m, c, v) and geometric classes (H, K, L)
     linear_classes = tuple(
         dict.fromkeys(re.findall(r"\|\s*\*\*([fmcv])\*\*\s*\|", text))
     )
@@ -489,9 +488,9 @@ def load_stv_general_tolerance_defaults() -> dict[str, Any]:
 
     return {
         "source": str(a05_path),
-        "default_code": "ISO 2768-mK",
-        "default_note": default_iso_note,
-        "weld_note": weld_iso_note,
+        "default_code": "TCVN 2263-1:2007-mk",
+        "default_note": default_note,
+        "weld_note": weld_note,
         "it_alternative_note": it_note,
         "linear_classes": linear_classes,
         "geometric_classes": geom_classes,
@@ -814,7 +813,7 @@ class TechnicalRequirementsSpec:
     enabled: bool = True
     heading: str = DEFAULT_YCKT_HEADING
     text_style: str = DEFAULT_YCKT_TEXT_STYLE
-    general_tolerance: str = "ISO 2768-mK"
+    general_tolerance: str = "TCVN 2263-1:2007-mk"
     lines: list[str] = field(default_factory=list)
     position_mm: tuple[float, float] | None = None
     box_width_mm: float | None = None
@@ -826,18 +825,23 @@ class TechnicalRequirementsSpec:
 
         raw_lines = [str(line).strip() for line in (self.lines or []) if str(line).strip()]
         has_tol_line = any(
-            ("iso 2768" in line.lower()) or ("dung sai chung" in line.lower()) or ("it14" in line.lower())
+            ("tcvn 2263" in line.lower())
+            or ("dung sai các kích thước còn lại" in line.lower())
+            or ("iso 2768" in line.lower())
+            or ("dung sai chung" in line.lower())
+            or ("it14" in line.lower())
             for line in raw_lines
         )
 
         body: list[str] = []
         if not has_tol_line and tol_code:
-            if tol_code.lower() == "iso 2768-mk":
+            tol_low = tol_code.lower()
+            if tol_low in {"tcvn 2263-1:2007-mk", "tcvn 2263-1-mk", "tcvn 2263-1"}:
                 body.append(stv_tol["default_note"])
-            elif tol_code.lower() == "iso 2768-cl" and stv_tol.get("weld_note"):
+            elif tol_low == "iso 2768-cl" and stv_tol.get("weld_note"):
                 body.append(stv_tol["weld_note"])
             else:
-                body.append(f"Dung sai chung theo {tol_code}.")
+                body.append(f"Dung sai các kích thước còn lại cấp 12 theo {tol_code}.")
         body.extend(raw_lines)
 
         numbered: list[str] = []
@@ -1773,7 +1777,7 @@ def validate_drawing_spec(
                 )
             )
 
-    # Check STV A05 compliance: forbid fabricated TCVN 2263-1 in general tolerance or notes
+    # Check STV A05 compliance: disallow replaced ISO 2768-mK wording in general tolerance or notes
     yckt_raw = raw.get("technical_requirements") or raw.get("technicalRequirements") or {}
     if isinstance(yckt_raw, TechnicalRequirementsSpec):
         yckt_raw = yckt_raw.to_dict()
@@ -1783,7 +1787,7 @@ def validate_drawing_spec(
         issues.append(
             _issue(
                 "DRAWING_FORBIDDEN_STANDARD_CODE",
-                f"General tolerance '{gen_tol}' cites unsupported code '{bad_tol}'. "
+                f"General tolerance '{gen_tol}' cites disallowed code '{bad_tol}'. "
                 f"Use STV A05 standard '{load_stv_general_tolerance_defaults()['default_code']}' instead.",
                 path="technical_requirements.general_tolerance",
             )
@@ -1795,7 +1799,7 @@ def validate_drawing_spec(
             issues.append(
                 _issue(
                     "DRAWING_FORBIDDEN_STANDARD_CODE",
-                    f"Technical note cites unsupported code '{bad_line}'. Use ISO 2768-mK per STV A05.",
+                    f"Technical note cites disallowed code '{bad_line}'. Use TCVN 2263-1:2007-mk per STV A05.",
                     path=f"technical_requirements.lines[{idx}]",
                 )
             )

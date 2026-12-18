@@ -2587,7 +2587,7 @@ def inv_add_drawing_annotations(
 def inv_add_technical_requirements(
     lines: list[str] | None = None,
     heading: str = DEFAULT_YCKT_HEADING,
-    general_tolerance: str = "ISO 2768-mK",
+    general_tolerance: str = "TCVN 2263-1:2007-mk",
     text_style_name: str = DEFAULT_YCKT_TEXT_STYLE,
     position_mm: list[float] | None = None,
     box_width_mm: float | None = None,
@@ -6692,7 +6692,7 @@ def build_registry() -> ToolRegistry:
             summary="Validate a TCVN/ISO DrawingSpec against STV v1.1.0 and preview First-Angle layout.",
             description=(
                 "Validates a 2D DrawingSpec dict or JSON file against STV Mechanical Standard v1.1.0 "
-                "(C01 paper sizes/margins/KTM title block, C02 scale series, A05 ISO 2768-mK general "
+                "(C01 paper sizes/margins/KTM title block, C02 scale series, A05 TCVN 2263-1:2007-mk general "
                 "tolerance, First-Angle projection) and computes non-overlapping view coordinates in mm "
                 "without touching Inventor COM."
             ),
@@ -6915,16 +6915,17 @@ def build_registry() -> ToolRegistry:
             category="drawing",
             summary="Add Technical Requirements (YCKT) note above the KTM title block using TCVN 2.5 (YCKT).",
             description=(
-                "Creates a GeneralNote formatted per STV C08 §4 and A05 ('Dung sai chung theo ISO 2768-mK.') "
+                "Creates a GeneralNote formatted per STV C08 §4 and A05 "
+                "('Dung sai các kích thước còn lại cấp 12 theo TCVN 2263-1:2007-mk.') "
                 "using Arial TextStyle 'TCVN 2.5 (YCKT)' placed cleanly above the title block (mm -> cm). "
-                "Rejects unsupported codes such as TCVN 2263-1."
+                "Rejects disallowed legacy ISO 2768-mK wording."
             ),
             input_schema={
                 "type": "object",
                 "properties": {
                     "lines": {"type": ["array", "null"], "items": {"type": "string"}},
                     "heading": {"type": "string", "default": DEFAULT_YCKT_HEADING},
-                    "general_tolerance": {"type": "string", "default": "ISO 2768-mK"},
+                    "general_tolerance": {"type": "string", "default": "TCVN 2263-1:2007-mk"},
                     "text_style_name": {"type": "string", "default": DEFAULT_YCKT_TEXT_STYLE},
                     "position_mm": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
                     "box_width_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
@@ -7392,7 +7393,7 @@ def build_registry() -> ToolRegistry:
             description=(
                 "Audits .idw layout in mm (view overlaps, KV border margin violations, KTM/KTM BL/KTM BK titleblock "
                 "collisions, note/parts-list overlaps), STV C10 rules (First-Angle B1, TCVN standard, C02 scales, "
-                "ISO 2768-mK and forbidden TCVN 2263-1 block, <SUBJECT>/<PART NUMBER>/<MATERIAL>/<MASS>, comma decimals), "
+                "TCVN 2263-1:2007-mk and disallowed ISO 2768-mK block, <SUBJECT>/<PART NUMBER>/<MATERIAL>/<MASS>, comma decimals), "
                 "and PyMuPDF PDF visual/text audit (degrading gracefully if fitz is absent)."
             ),
             input_schema={

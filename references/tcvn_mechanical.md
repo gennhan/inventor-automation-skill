@@ -111,12 +111,12 @@ The earlier stand-alone version of this file contained values and codes that con
 | Default dimension text 3.5 mm on A3/A4 | Not used. Text height follows the company template (Inventor template text style is 2.5 mm, S01 §0). |
 | Margins 20/10 mm and title block max 180 mm as mandatory | Company template governs. STV C01 documents TCVN 3821-83 (margins 20/5 mm, title block 185 × 55 mm) and ISO 5457 (20/10 mm) as alternatives. |
 | Tolerance shown as `Ø40 H7 (+0.025 / 0)` | Use comma decimals and the notation forms of A01 §6. |
-| General tolerance note `TCVN 2263-1-mK` | Code not in STV sources. STV A05 note form: `Dung sai chung theo ISO 2768-mK.` |
+| General tolerance note `ISO 2768-mK` | Replaced by mandatory company HSTK note per STV A05: `Dung sai các kích thước còn lại cấp 12 theo TCVN 2263-1:2007-mk.` |
 | Roughness `Ra 0.8` for bearing journals as a fixed rule | Take bearing seat roughness from A06 §6 (depends on bearing class and diameter); general table B03 only when no fit-specific table exists. |
 | General roughness written as `Ra 6.3 (Ra 1.6, Ra 0.8)` | STV B03 (TCVN 5707) form: `6,3 (√)` in the upper-right corner; `Ra 6,3` form only if the company template follows ISO 1302:2002. Do not mix forms in one drawing set. |
 | `H7/k6` for bearing inner rings | Bearing rings have their own tolerance classes; specify only the shaft/housing class from A06. |
 | Thread representation `TCVN 5909:1995`; datums `TCVN 5907:2007` | STV C05 attributes thread representation to TCVN 5907:1995 (≈ ISO 6410-1). Datums: B01 (ISO 1101 / TCVN 5906:1995). |
-| Codes TCVN 7285:2003, 7286:2003, 7284-0:2003, 7583-1:2006, 8-20/24/30/40/50, 3821:2008, 3824:2008, 5906:2007, 5707:2007, 12251:2018, 3734:1989, 7472:2005, 7296:2003, 1916:1995, 2254, 7290, 2263 | Not listed in STV sources (STV cites older editions or ISO numbers). Cite the ISO number and flag for verification until added to STV. |
+| Codes TCVN 7285:2003, 7286:2003, 7284-0:2003, 7583-1:2006, 8-20/24/30/40/50, 3821:2008, 3824:2008, 5906:2007, 5707:2007, 12251:2018, 3734:1989, 7472:2005, 7296:2003, 1916:1995, 2254, 7290 | Not listed in STV sources (STV cites older editions or ISO numbers). Cite the ISO number and flag for verification until added to STV. (`TCVN 2263-1:2007-mk` is explicitly authorized in STV A05 per company HSTK rules.) |
 | Weld quality levels (ISO 5817) and weldment general tolerances (ISO 13920) | Not covered by STV yet ("Chưa có"). Ask the user or the company rules. |
 
 ---
