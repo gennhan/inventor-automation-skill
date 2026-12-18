@@ -1,7 +1,7 @@
 """Autodesk Inventor Phase 0 environment and COM diagnostic tool (CLI + importable).
 
 Checks:
-1. Python 3.13+ runtime
+1. Python 3.11+ runtime
 2. Required Python packages (pywin32, comtypes, mcp, pydantic)
 3. CAD-Workspace\\Inventor directory existence and writability
 4. Running Inventor COM attachment (GetActiveObject)
@@ -44,13 +44,13 @@ from inv_enums import MIN_SUPPORTED_MAJOR, major_to_year  # noqa: E402
 
 def _check_python_runtime() -> dict[str, Any]:
     major, minor, micro = sys.version_info[:3]
-    ok = (major, minor) >= (3, 13)
+    ok = (major, minor) >= (3, 11)
     return {
         "ok": ok,
         "status": "pass" if ok else "fail",
         "version": f"{major}.{minor}.{micro}",
         "executable": sys.executable,
-        "required": ">=3.13",
+        "required": ">=3.11",
     }
 
 
@@ -126,7 +126,9 @@ def run_doctor(
 
     checks["python_runtime"] = _check_python_runtime()
     if not checks["python_runtime"]["ok"]:
-        recommendations.append("Use the provisioned Python 3.13 virtual environment at .\\.venv\\Scripts\\python.exe.")
+        recommendations.append(
+            "Use a Python 3.11+ environment (e.g., conda env 'cad_py' or .\\.venv\\Scripts\\python.exe)."
+        )
 
     checks["dependencies"] = _check_dependencies()
     if not checks["dependencies"]["ok"]:
